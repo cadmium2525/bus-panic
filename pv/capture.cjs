@@ -14,24 +14,48 @@ fs.mkdirSync(OUT, { recursive: true });
 
 // HUD の見せ方: full（そのまま）/ clean（パネルを隠し、罰金表示や吹き出しは残す）/ none（すべて隠す）
 const SHOTS = {
-  // 他車に追突して吹っ飛ばす（つかみ）
+  // 限界突破で車の列に突っ込み、玉突きで吹っ飛ばす（つかみ）
   crash: {
-    sec: 3.6, hud: 'clean',
+    sec: 3.8, hud: 'clean',
     setup: `
-      // 川沿いの道（東向き車線）に止まっている車を置き、後ろからバスで突っ込む
       const T = g.traffic;
       const na = T.nodes.find((n) => n.r === 27 && n.c === 3), nb = T.nodes.find((n) => n.r === 27 && n.c === 20);
-      const car = T.cars.find((c) => c.type === 'sedan') || T.cars[0];
       const line = T._lineFor(na, nb);
-      Object.assign(car, { from: na, to: nb, pieces: [line], piece: 0, dist: 70, cruise: 0, speed: 0, state: 'drive', solid: true });
-      T._place(car); car.px = car.x; car.pz = car.z; car.ph = car.h;
-      for (const o of T.cars) if (o !== car && Math.abs(o.z - car.z) < 30 && Math.abs(o.x - car.x) < 80) T.spawn(o, { x: car.x, z: car.z, r: 90 });
-      const fx = Math.sin(car.h), fz = Math.cos(car.h);
-      g.bus.reset(car.x - fx * 24, car.z - fz * 24, car.h);
-      g.bus.vx = fx * 18; g.bus.vz = fz * 18;
-      g.camOverride = { yaw: -78, dist: 13, height: 3.6, lookAhead: 8, fov: 50, spin: 6 };
-      run.onboard = 24; g.bus.setOnboard(24, 60);
-      keys.add('KeyW');
+      const cars = [T.cars.find((c) => c.type === 'sedan'), T.cars.find((c) => c.type === 'kei'), T.cars.find((c) => c.type === 'taxi'), T.cars.find((c) => c.type === 'van')].filter(Boolean);
+      cars.forEach((car, k) => {
+        Object.assign(car, { from: na, to: nb, pieces: [line], piece: 0, dist: 74 + k * 5.6, cruise: 0, speed: 0, state: 'drive', solid: true });
+        T._place(car);
+        if (k === 3) { car.dist = 80; T._place(car); car.z += 3.6; T._circles(car); }
+        car.px = car.x; car.pz = car.z; car.ph = car.h;
+      });
+      const c0 = cars[0];
+      for (const o of T.cars) if (!cars.includes(o)) T.spawn(o, { x: c0.x, z: c0.z, r: 120 });
+      const fx = Math.sin(c0.h), fz = Math.cos(c0.h);
+      g.bus.reset(c0.x - fx * 56, c0.z - fz * 56, c0.h);
+      g.bus.vx = fx * 29; g.bus.vz = fz * 29;
+      run.boost = 1; run.onboard = 24; g.bus.setOnboard(24, 60);
+      // 衝突地点の先（川側の車線）から見返す固定カメラ。車とバスがこちらへ吹っ飛んでくる
+      g.camOverride = { pos: [c0.x + fx * 24, 2.0, c0.z + 7.5], look: [c0.x - fx * 2, 2.8, c0.z - 0.5], fov: 44 };
+      keys.add('KeyW'); keys.add('ShiftLeft');
+    `,
+  },
+  // 限界突破で 120km/h（マフラーの炎・スピード線）。川沿いの道を東へ
+  boost: {
+    sec: 4.2, hud: 'speed',
+    setup: `
+      const T = g.traffic;
+      for (const o of T.cars) T.spawn(o, { x: 120, z: 222, r: 140 });
+      // 対向車線に車を 2 台（すれ違う）
+      const na = T.nodes.find((n) => n.r === 27 && n.c === 3), nb = T.nodes.find((n) => n.r === 27 && n.c === 20);
+      const back = T._lineFor(nb, na);
+      [T.cars.find((c) => c.type === 'truck'), T.cars.find((c) => c.type === 'sedan')].filter(Boolean).forEach((car, k) => {
+        Object.assign(car, { from: nb, to: na, pieces: [back], piece: 0, dist: k ? 14 : 66, cruise: 11, speed: 11, state: 'drive', solid: true });
+        T._place(car); car.px = car.x; car.pz = car.z; car.ph = car.h;
+      });
+      g.bus.reset(36, 221, Math.PI / 2); g.bus.vx = 27;
+      run.boost = 1; run.onboard = 30; g.bus.setOnboard(30, 60);
+      g.camOverride = { yaw: -22, dist: 10.5, height: 2.3, lookAhead: 16, lookY: 1.6, fov: 66 };
+      keys.add('KeyW'); keys.add('ShiftLeft');
     `,
   },
   // 停留所にピタッと止めて定時コンボ → 乗車（銀座商店街。標準の自動運転で正確に止める）
@@ -117,19 +141,19 @@ const SHOTS = {
       g.camOverride = { pos: [214, 3.6, 403.6], look: [168, 2.0, 402.0], drift: [-1.2, 0], fov: 44 };
     `,
   },
-  // 駅前ロータリーでサイドブレーキ・ドリフト
+  // 駅前ロータリーで大ドリフト（サイドブレーキ → 放してアクセルとハンドルで滑り続ける）
   drift: {
-    sec: 3.8, hud: 'clean',
+    sec: 4.0, hud: 'clean',
     setup: `
       g.camOverride = { yaw: -55, dist: 17, height: 9, lookAhead: 0, lookY: 0.5, fov: 55, follow: 3.5 };
-      g.bus.reset(41.5 * 8, 44.8 * 8, Math.PI / 2); g.bus.vx = 17;
+      g.bus.reset(41.5 * 8, 45 * 8, Math.PI / 2); g.bus.vx = 16.5;
       run.onboard = 32; g.bus.setOnboard(32, 60);
       keys.add('KeyW');
     `,
     frame: `
-      if (f === 8) { keys.add('Space'); keys.add('KeyA'); }
-      if (f === 70) { keys.delete('Space'); }
-      if (f === 95) { keys.delete('KeyA'); }
+      if (f === 6) { keys.add('Space'); keys.add('KeyA'); }
+      if (f === 24) keys.delete('Space');
+      if (f === 62) keys.delete('KeyA');
     `,
   },
   // 結果発表（運行停止処分）
@@ -161,6 +185,7 @@ const SHOTS = {
 
 const HUD_CSS = {
   full: '',
+  speed: '#hud .panel:not(.speedo), #hud .hud-tc, #hud .hud-tr, #toasts, #hint, #dwell, #touch, #pita-guide { display: none !important; }',
   clean: '#hud .panel, #hud .hud-tc, #hud .hud-tr, #toasts, #hint, #dwell, #touch { display: none !important; }',
   none: '#hud { display: none !important; }',
 };
