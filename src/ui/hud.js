@@ -24,6 +24,9 @@ export class Hud {
       total: $('hud-total'),
       speed: $('hud-speed'),
       speedBar: $('hud-speed-bar'),
+      boostBar: $('hud-boost-bar'),
+      boostGauge: $('hud-boost'),
+      boostBtn: $('tbtn-boost'),
       onboard: $('hud-onboard'),
       toasts: $('toasts'),
       floats: $('floats'),
@@ -81,6 +84,24 @@ export class Hud {
     this.speedLevel = 0;
     this.lines = Array.from({ length: 46 }, () => ({ a: Math.random() * Math.PI * 2, r: Math.random(), l: 0.1 + Math.random() * 0.2, w: 1 + Math.random() * 2 }));
   }
+  /** 限界突破ゲージ（level 0〜1、on: 使用中、ready: 使える） */
+  boost(level, on, ready) {
+    const k = Math.round(level * 100);
+    if (this._last.boostK !== k) {
+      this._last.boostK = k;
+      this.el.boostBar.style.transform = `scaleX(${(k / 100).toFixed(2)})`;
+      this.el.boostBtn.style.setProperty('--g', (k / 100).toFixed(2));
+    }
+    const full = !on && level >= 0.999;
+    const cls = on ? 'on' : ready ? 'ready' : '';
+    if (this._last.boostCls !== cls + full) {
+      this._last.boostCls = cls + full;
+      this.el.boostGauge.className = 'boost-gauge' + (cls ? ' ' + cls : '');
+      this.el.boostBtn.classList.toggle('ready', full);
+      this.el.boostBtn.classList.toggle('on', on);
+    }
+  }
+
   speedLines(kmh) {
     const c = this.speedCanvas;
     const target = Math.max(0, Math.min(1, (kmh - 52) / 20));
@@ -207,7 +228,7 @@ export class Hud {
     this._set('total', e.total, s.points.toLocaleString());
     const kmh = Math.round(s.speedKmh);
     this._set('speed', e.speed, String(kmh));
-    e.speedBar.style.transform = `scaleX(${Math.min(1, kmh / 75).toFixed(3)})`;
+    e.speedBar.style.transform = `scaleX(${Math.min(1, kmh / 120).toFixed(3)})`;
     this._set('onboard', e.onboard, '乗客なし（回送）');
   }
 
@@ -265,7 +286,7 @@ export class Hud {
     this._set('total', e.total, formatYen(s.fare + s.bonus + (s.extra || 0) - s.fine));
     const kmh = Math.round(s.speedKmh);
     this._set('speed', e.speed, String(kmh));
-    e.speedBar.style.transform = `scaleX(${Math.min(1, kmh / 75).toFixed(3)})`;
+    e.speedBar.style.transform = `scaleX(${Math.min(1, kmh / 120).toFixed(3)})`;
     this._set('onboard', e.onboard, `乗車 ${s.onboard}/${s.capacity}`);
   }
 

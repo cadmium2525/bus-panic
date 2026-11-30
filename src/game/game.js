@@ -1,6 +1,6 @@
 // ゲーム本体: 描画・ループ・状態遷移・停留所処理・スコア
 import * as THREE from 'three';
-import { RULES, PENALTY, QUALITY, PHYSICS_DT, BUS, RAMPAGE, INTRO } from '../config.js';
+import { RULES, PENALTY, QUALITY, PHYSICS_DT, BUS, RAMPAGE, INTRO, BOOST, DRIFT } from '../config.js';
 import { buildCity } from '../world/city.js';
 import { createSky } from '../world/sky.js';
 import { MeshBuilder } from '../world/meshBuilder.js';
@@ -39,6 +39,10 @@ const VOICES = {
   thanks: ['助かった！', 'ありがとう運転手さん！', '間に合った！'],
   pita: ['ピタッと止まった！', 'うまい！', '職人技…'],
   crossing: ['踏切〜！', '止まって！', '電車来てる！'],
+  boost: ['うわああぁ！', '限界突破〜！', '速すぎる！', '景色が線に！'],
+  drift: ['滑ってる〜！', 'ドリフト！？', '横向いてる！', 'きゃー！'],
+  air: ['飛んでる！？', '浮いた〜！'],
+  near: ['ひぃっ！', 'ぶつかる！', 'かすった！？'],
 };
 const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
 
@@ -104,6 +108,7 @@ export class Game {
     this.traffic = new Traffic(this.scene, this.city.intersections, {
       count: this.q.cars,
       onHit: (car, t) => this._onCarHit(car, t),
+      onChain: (car, t) => this._onCarHit(car, t, true),
       onHonk: (car) => {
         if (this.state === 'playing' && Math.hypot(car.x - this.bus.x, car.z - this.bus.z) < 40) this.audio.play('honk', { volume: 0.45 });
       },
@@ -450,6 +455,16 @@ export class Game {
       chimed: new Set(),
       alleys: new Set(),
       driftT: 0,
+      driftCur: 0,
+      driftGap: 0,
+      driftBonus: 0,
+      driftCount: 0,
+      smokeDT: 0,
+      boost: mode === 'rampage' ? 1 : BOOST.start,
+      boosting: false,
+      boostHeld: false,
+      boostT: 0,
+      nearMiss: 0,
       stuckT: 0,
       exhaustT: 0,
       dustT: 0,
@@ -659,6 +674,11 @@ export class Game {
       rampage: run.rampage ? { ...run.rampage } : null,
       maxCombo: run.maxCombo,
       makiLegs: run.makiLegs,
+      driftCount: run.driftCount,
+      driftBonus: run.driftBonus,
+      chainHits: run.chainHits || 0,
+      nearMiss: run.nearMiss,
+      boostSec: Math.round(run.boostT),
       pita: { ...run.pita },
       hurry: { done: run.hurryDone, total: run.hurry.length },
       rival: { wins: run.rivalWins, losses: run.rivalLosses },
@@ -745,6 +765,7 @@ export class Game {
     this._propSfx(it);
     this.effects.hitProp(it.type, it.x, it.y, it.z, this.bus.vx * 0.5, this.bus.vz * 0.5);
     if (!run || this.state !== 'playing' || it.noCharge) return;
+    this._addBoost(BOOST.prop);
     const p = PENALTY[it.kind.cls];
     if (run.rampage) {
       if (run.ledger.charge(it.id, it.kind.cls, p.amount, it.kind.label, run.t)) this._rampageHit(RAMPAGE.points[it.kind.cls] ?? p.amount, it.kind.label, it.x, it.z, it.kind.cls);
@@ -773,16 +794,27 @@ export class Game {
     this.audio.play(key, { volume: key === 'cone' ? 0.7 : 0.85, rate: 0.94 + Math.random() * 0.12, max: 3 });
   }
 
-  _onCarHit(car, t) {
+  _onCarHit(car, t, chain = false) {
     const run = this.run;
-    this.audio.play('car', { volume: 1 });
-    this.audio.play('glass', { volume: 0.55, delay: 0.03 });
-    this.cam.shake = Math.max(this.cam.shake, 0.7);
-    this.effects.carCrash(car.x, car.z, this.bus.vx * 0.4, this.bus.vz * 0.4);
-    // ヒットストップ（一瞬スローモーション）
-    this.slowmo = 0.45;
+    const bus = this.bus;
+    this.audio.play('car', { volume: chain ? 0.75 : 1, max: 3 });
+    this.audio.play('glass', { volume: 0.55, delay: 0.03, max: 3 });
+    this.effects.carCrash(car.x, car.z, (chain ? car.vx : bus.vx) * 0.4, (chain ? car.vz : bus.vz) * 0.4);
+    if (!chain) {
+      // 速いほど大きく揺れて、画面が一瞬広がる。ヒットストップ（一瞬スローモーション）
+      this.cam.shake = Math.max(this.cam.shake, Math.min(1.6, 0.5 + bus.speed * 0.035));
+      if (bus.speed > 12) this.cam.punch = Math.min(1.4, bus.speed / 22);
+      this.slowmo = bus.speed > 22 ? 0.6 : 0.45;
+      // 時速 70km 以上でぶつけると、バスも跳ねる
+      if (bus.speed > 19.5 && !bus.airborne) bus.knock(0, 0, Math.min(6.5, 2.2 + (bus.speed - 19.5) * 0.35), (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 0.8);
+    }
     if (!run || this.state !== 'playing') return;
-    this._voice('car');
+    this._addBoost(BOOST.car);
+    if (chain) {
+      run.chainHits = (run.chainHits || 0) + 1;
+      this._unlock('chain');
+      this._highlight('玉突き事故', 55, 3.5, 0.3, 'chain');
+    } else this._voice('car');
     this._highlight('他の車に激突', run.rampage ? 25 : 40, 3.5, 0.3);
     car.gen = (car.gen || 0) + 1;
     const id = `${car.id}#${car.gen}`;
@@ -792,8 +824,12 @@ export class Game {
     }
     const amount = PENALTY.car.amount * run.mods.fineMult;
     if (run.ledger.charge(id, 'car', amount, PENALTY.car.label, run.t)) {
-      this._floatWorld(car.x, 2, car.z, `−¥${amount.toLocaleString()} 他車に衝突！`, 'fine big');
-      this.hud.toast(`他車に衝突！ 罰金 ¥${amount.toLocaleString()}`, 'bad');
+      // 玉突きは「玉突き！」だけを出す（何台も重なって画面が埋まらないように）
+      if (chain) this._floatWorld(car.x, 3, car.z, `玉突き！ −¥${amount.toLocaleString()}`, 'fine big');
+      else {
+        this._floatWorld(car.x, 2, car.z, `−¥${amount.toLocaleString()} 他車に衝突！`, 'fine big');
+        this.hud.toast(`他車に衝突！ 罰金 ¥${amount.toLocaleString()}`, 'bad');
+      }
     }
   }
 
@@ -947,6 +983,9 @@ export class Game {
     } else if (this.state === 'countdown' || this.state === 'title' || this.state === 'result') {
       input.hold = true;
     }
+    // 限界突破ブースト
+    if (run && playing) this._updateBoost(dt, input);
+    else this.bus.boosting = false;
 
     this.railway.update(dt);
     const trainBoxes = this.railway.boxes();
@@ -998,7 +1037,7 @@ export class Game {
     run.t += dt;
     run.maxSpeed = Math.max(run.maxSpeed, this.bus.speed);
     const bus = this.bus;
-    const skidding = (bus.slip > 2.6 && bus.speed > 4) || (bus.decel > 9.5 && bus.speed > 5) || (bus.handbrake && bus.speed > 4);
+    const skidding = (bus.slip > 2.6 && bus.speed > 4) || (bus.decel > 9.5 && bus.speed > 5) || (bus.handbrake && bus.speed > 4) || bus.drifting;
     this.audio.updateEngine(bus.speed, input.throttle, skidding ? Math.min(1, bus.speed / 12) : 0);
     this.audio.updateRail(this.railway.nearestWarn(bus.x, bus.z), this.railway.nearestTrain(bus.x, bus.z));
     run.recorder.sample(dt, bus.x, bus.z, bus.h);
@@ -1498,6 +1537,75 @@ export class Game {
     this._floatWorld(this.bus.x, 3.6, this.bus.z, `+¥${RULES.farePerPassenger}`, 'fare');
   }
 
+  // ---------------- 限界突破ブースト ----------------
+  _updateBoost(dt, input) {
+    const run = this.run;
+    const bus = this.bus;
+    const want = !!input.boost && run.serving < 0 && !bus.airborne;
+    if (!run.boosting && want && !run.boostHeld && run.boost >= BOOST.minStart) {
+      run.boosting = true;
+      this.audio.play('boost', { volume: 0.9 });
+      this.cam.shake = Math.max(this.cam.shake, 0.35);
+      this.cam.punch = 1;
+      if (run.onboard > 0) this._voice('boost', 1, true);
+    }
+    if (run.boosting) {
+      run.boost = Math.max(0, run.boost - BOOST.drain * dt);
+      run.boostT += dt;
+      if (bus.speed * 3.6 >= 110) {
+        this._unlock('limit');
+        if (!run.boostClip) {
+          run.boostClip = true;
+          this._highlight('限界突破 時速110km超え', 50, 3, 0.15, 'boost');
+        }
+      }
+      // ゲージが尽きたら、一度離すまで使えない
+      if (!want || run.boost <= 0) {
+        run.boosting = false;
+        run.boostHeld = want;
+      }
+    }
+    if (!want) run.boostHeld = false;
+    bus.boosting = run.boosting;
+  }
+
+  /** 限界突破ゲージを溜める（暴走モードは多めに） */
+  _addBoost(amount) {
+    const run = this.run;
+    if (!run || run.boosting) return;
+    const before = run.boost;
+    run.boost = Math.min(1, run.boost + amount * (run.rampage ? 1.6 : 1));
+    if (before < 1 && run.boost >= 1) {
+      this.audio.play('boost_ready', { volume: 0.7 });
+      this.hud.toast(this.ui.touchOn && this.ui.touchOn() ? '限界突破ゲージ満タン！ 🔥ボタンで加速' : '限界突破ゲージ満タン！ Shift で加速', 'achieve');
+    }
+    if (run.boost >= 0.5) this._hint('boost');
+  }
+
+  /** ドリフトが終わった：長さに応じてドリフト代 */
+  _endDrift() {
+    const run = this.run;
+    const bus = this.bus;
+    const sec = run.driftCur;
+    run.driftCur = 0;
+    run.driftGap = 0;
+    if (sec < DRIFT.minSec) return;
+    run.driftCount++;
+    if (run.rampage) {
+      const pts = Math.round(sec * 600 / 10) * 10;
+      run.rampage.points += pts;
+      this._floatWorld(bus.x, 4, bus.z, `ドリフト ${sec.toFixed(1)}秒 +${pts.toLocaleString()}`, 'fare');
+    } else {
+      const bonus = Math.min(DRIFT.max, Math.round((sec * DRIFT.perSec) / 10) * 10);
+      run.driftBonus += bonus;
+      run.skill += bonus;
+      this._floatWorld(bus.x, 4, bus.z, `ドリフト ${sec.toFixed(1)}秒 +¥${bonus.toLocaleString()}`, 'pita');
+    }
+    if (sec >= 1.5) this.audio.play('combo', { volume: 0.5 });
+    if (sec >= 3) this._unlock('drift');
+    if (sec >= 2.2) this._highlight(`バスでドリフト ${sec.toFixed(1)}秒`, 30 + Math.min(25, sec * 5), 2, 0.15, 'drift');
+  }
+
   /** 走行中の演出: タイヤ痕・土煙・排気・乗客のひとこと・実績・音楽の盛り上がり */
   _updateDrivingFx(dt, input, skidding) {
     const run = this.run;
@@ -1513,6 +1621,53 @@ export class Game {
       run.dustT = 0.1;
       const w = bus.rearWheels()[Math.random() < 0.5 ? 0 : 1];
       this.effects.dust(w.x, w.z, 1, ['#d8d8d8', '#c4c4c4', '#e8e8e8']);
+    }
+    // ドリフト：白煙・乗客の悲鳴・ゲージ。終わったらドリフト代
+    if (bus.drifting && bus.speed > 6) {
+      run.driftCur += dt;
+      run.driftGap = 0;
+      this._addBoost(BOOST.drift * dt);
+      run.smokeDT -= dt;
+      if (run.smokeDT <= 0) {
+        run.smokeDT = 0.035;
+        for (const w of bus.rearWheels()) this.effects.puffs_(w.x, 0.3, w.z, 1, ['#f4f4f4', '#dedede', '#ffffff'], { spread: 0.3, rise: 0.9, size: [0.45, 0.8], grow: 2.6, life: [0.7, 1.2], drag: 1.5 });
+      }
+      if (run.onboard > 0 && run.driftCur > 0.7) this._voice('drift', 0.6);
+    } else if (run.driftCur > 0) {
+      run.driftGap += dt;
+      if (run.driftGap > 0.3) this._endDrift();
+    }
+    // 限界突破：マフラーから炎
+    if (run.boosting) {
+      const e = bus.exhaustPos();
+      const fx = Math.sin(bus.h), fz = Math.cos(bus.h);
+      this.effects.puffs_(e.x, e.y + 0.1, e.z, 2, ['#fff3a0', '#ffd400', '#ff9a2e', '#ff4d00'], { spread: 0.12, rise: 0.25, size: [0.3, 0.55], grow: 1.1, life: [0.14, 0.28], vx: bus.vx - fx * 9, vz: bus.vz - fz * 9, drag: 0.5 });
+      if (Math.random() < dt * 12) this.effects.sparks_(e.x, e.y + 0.2, e.z, 3, { vx: bus.vx - fx * 6, vz: bus.vz - fz * 6, speed: 4 });
+      if (run.onboard > 0 && bus.speed > 26) this._voice('boost', 0.4);
+    }
+    // 宙に浮いている・速く走っている間もゲージが溜まる
+    if (bus.airborne) {
+      this._addBoost(BOOST.air * dt);
+      if (run.onboard > 0) this._voice('air', 0.5);
+    } else if (bus.speed > 16.7) this._addBoost(BOOST.cruise * dt);
+    // ニアミス：車のすぐ横を速く抜けた
+    if (bus.speed > 12 && !bus.airborne) {
+      const fx = Math.sin(bus.h), fz = Math.cos(bus.h);
+      for (const car of this.traffic.cars) {
+        if (car.state !== 'drive' || (car.nearCd || 0) > run.t) continue;
+        const rx = car.x - bus.x, rz = car.z - bus.z;
+        const along = rx * fx + rz * fz;
+        if (Math.abs(along) > 6) continue;
+        const lat = Math.abs(-rx * fz + rz * fx);
+        if (lat < 1.9 || lat > 3.3) continue;
+        const rel = Math.hypot(bus.vx - (car.vx || 0), bus.vz - (car.vz || 0));
+        if (rel < 9) continue;
+        car.nearCd = run.t + 4;
+        run.nearMiss++;
+        this._addBoost(BOOST.nearMiss);
+        this._floatWorld(car.x, 2.5, car.z, 'ニアミス！', 'fare');
+        if (run.onboard > 0) this._voice('near', 0.6);
+      }
     }
     run.exhaustT -= dt;
     if (input.throttle && bus.speed < 10 && run.exhaustT <= 0) {
@@ -1539,16 +1694,6 @@ export class Game {
     }
     // 実績（走りから判定できるもの）
     if (bus.speed * 3.6 >= 72) this._unlock('speed');
-    if (bus.handbrake && bus.slip > 3) {
-      run.driftT += dt;
-      if (run.driftT > 3) {
-        this._unlock('drift');
-        if (!run.driftClip) {
-          run.driftClip = true;
-          this._highlight('バスでドリフト', 35);
-        }
-      }
-    } else run.driftT = 0;
     const c = Math.floor(bus.x / TILE), r = Math.floor(bus.z / TILE);
     if (tileAt(c, r) === T.ALLEY) {
       const k = ALLEYS.findIndex((a) => c >= a.rect[0] && c <= a.rect[2] && r >= a.rect[1] && r <= a.rect[3]);
@@ -1609,6 +1754,7 @@ export class Game {
   _updateHud() {
     const run = this.run;
     const bus = this.bus;
+    this.hud.boost(run.boost, run.boosting, run.boost >= BOOST.minStart);
     if (run.rampage) return this._updateRampageHud();
     const idx = Math.min(run.next, this.stops.length - 1);
     const s = this.stops[idx];
@@ -1889,8 +2035,10 @@ export class Game {
       c.shake = Math.max(0, c.shake - dt * 1.6);
     }
     cam.lookAt(c.look);
-    const fov = 60 + Math.min(10, this.bus.speed * 0.45);
-    c.fov += (fov - c.fov) * Math.min(1, dt * 3);
+    // 速いほど画角を広げる（限界突破中はさらに）。大きな衝撃の瞬間は一瞬だけ広がる
+    c.punch = Math.max(0, (c.punch || 0) - dt * 2.5);
+    const fov = 60 + Math.min(13, this.bus.speed * 0.42) + (this.bus.boosting ? 7 : 0) + c.punch * 9;
+    c.fov += (fov - c.fov) * Math.min(1, dt * (c.punch > 0.05 ? 10 : 3));
     if (Math.abs(cam.fov - c.fov) > 0.05) {
       cam.fov = c.fov;
       cam.updateProjectionMatrix();

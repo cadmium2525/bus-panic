@@ -440,6 +440,51 @@ button {
   transform-origin: left;
   transform: scaleX(0);
 }
+.boost-gauge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #ffd9a0;
+}
+.boost-gauge .bg-track {
+  flex: 1;
+  height: 7px;
+  min-width: 60px;
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.boost-gauge .bg-track i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ff9a2e, #ffd400);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+.boost-gauge .bg-key {
+  font-size: 9.5px;
+  padding: 0 4px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 4px;
+  opacity: 0.8;
+}
+.boost-gauge.ready .bg-label {
+  color: #ffd400;
+  text-shadow: 0 0 8px #ff7a00;
+}
+.boost-gauge.on .bg-track i {
+  background: linear-gradient(90deg, #ff3d00, #ffe14d, #ffffff);
+}
+.boost-gauge.on .bg-label {
+  color: #fff;
+  text-shadow: 0 0 10px #ff3d00;
+}
+body:not(.no-touch) .boost-gauge .bg-key {
+  display: none;
+}
 .onboard {
   font-size: 12px;
   margin-top: 3px;
@@ -748,6 +793,42 @@ button {
 }
 .tbtn.brake.active {
   background: rgba(255, 120, 100, 0.7);
+}
+
+.pad-extra {
+  right: calc(14px + var(--sar));
+  bottom: calc(14px + 128px + 12px + var(--sab));
+  gap: 10px;
+  align-items: flex-end;
+}
+.tbtn.drift {
+  width: 86px;
+  height: 54px;
+  font-size: 15px;
+  background: rgba(50, 90, 170, 0.55);
+}
+.tbtn.drift small {
+  font-size: 8.5px;
+}
+.tbtn.drift.active {
+  background: rgba(120, 170, 255, 0.7);
+}
+.tbtn.boost {
+  width: 96px;
+  height: 54px;
+  font-size: 22px;
+  background: linear-gradient(to top, rgba(255, 120, 0, 0.8) calc(var(--g, 0) * 100%), rgba(16, 22, 30, 0.55) calc(var(--g, 0) * 100%));
+}
+.tbtn.boost small {
+  font-size: 9.5px;
+}
+.tbtn.boost.ready {
+  border-color: #ffd400;
+  box-shadow: 0 0 14px rgba(255, 154, 46, 0.9);
+}
+.tbtn.boost.on,
+.tbtn.boost.active {
+  background: rgba(255, 110, 0, 0.92);
 }
 
 /* ---------- 画面（タイトル等） ---------- */
@@ -1411,6 +1492,19 @@ kbd {
   .tbtn.brake {
     width: 76px;
     height: 84px;
+  }
+  .pad-extra {
+    bottom: calc(14px + 110px + 10px + var(--sab));
+  }
+  .tbtn.drift {
+    width: 76px;
+    height: 46px;
+    font-size: 13px;
+  }
+  .tbtn.boost {
+    width: 86px;
+    height: 46px;
+    font-size: 19px;
   }
   .dwell {
     bottom: calc(76px + var(--sab));

@@ -44,6 +44,22 @@ export const RULES = {
 // 公開先の URL（シェア文・OGP 用。ローカルで動かしているときもこの URL を使う）
 export const SITE_URL = 'https://cadmium2525.github.io/bus-panic/';
 
+// 限界突破ブースト：ゲージ（0〜1）は暴れるほど溜まり、Shift（スマホは🔥ボタン）を押している間に使う
+export const BOOST = {
+  start: 0.5, // 運行開始時のゲージ
+  drain: 0.3, // 使っている間に減る量（1 秒あたり。満タンで約 3.3 秒）
+  minStart: 0.12, // これ以上あれば使い始められる
+  drift: 0.22, // ドリフト中（1 秒あたり）
+  prop: 0.035, // 小物を壊した
+  car: 0.12, // 車にぶつけた
+  nearMiss: 0.08, // 車すれすれを高速で抜けた
+  air: 0.3, // 宙に浮いている（1 秒あたり）
+  cruise: 0.012, // 時速 60km 以上で走っている（1 秒あたり）
+};
+
+// ドリフト：1 秒あたりの「ドリフト代」（運転技術ボーナス）。1 回のドリフトの上限
+export const DRIFT = { perSec: 300, minSec: 0.8, max: 2400 };
+
 // 器物破損の罰金（物体単位で一度だけ計上）
 export const PENALTY = {
   cone: { label: 'コーン・植木鉢', amount: 200 },
@@ -94,7 +110,7 @@ export const BUS = {
   width: 2.5,
   height: 3.1,
   wheelBase: 5.6,
-  maxSpeed: 20.5, // m/s ≒ 74km/h
+  maxSpeed: 25, // m/s（抵抗とつり合って ≒ 85km/h 前後）
   maxReverse: 4.2,
   accel: 6.2,
   brake: 13,
@@ -103,7 +119,9 @@ export const BUS = {
   rolling: 0.45,
   maxSteer: 0.62, // rad
   grip: 9,
-  handbrakeGrip: 1.6,
+  handbrakeGrip: 0.95, // ドリフト中のグリップ（小さいほど大きく長く滑る）
+  boostSpeed: 36, // 限界突破中の最高速 (m/s。抵抗とつり合って ≒ 120km/h)
+  boostAccel: 2.1, // 限界突破中の加速の倍率
   collisionRadius: 1.3,
 };
 

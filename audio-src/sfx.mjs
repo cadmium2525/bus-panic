@@ -124,6 +124,8 @@ export const SFX = {
     fx: [HP(400), { type: 'delay', time: 0.08, feedback: 0.25, mix: 0.12 }, { type: 'reverb', size: 0.6, decay: 0.9, mix: 0.15 }],
   },
   combo: { preset: 'pirorin', fx: [HP(250)] }, // 定時コンボ・ライバルに勝った
+  boost: { preset: 'whooshheavy', length: 1.0, tone: 0.5, fx: [HP(220), SHELF(-6, 260)] }, // 限界突破ブースト（点火）
+  boost_ready: { preset: 'powerup', length: 0.7, fx: [HP(260)] }, // 限界突破ゲージが溜まった
   tip: { preset: 'chiin', fx: [HP(220)] }, // チップ（レジのチーン）
   rival: { preset: 'deden', fx: [HP(200), SHELF(-5, 250)] }, // ライバル出現
   train_horn: {

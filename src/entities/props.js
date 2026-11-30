@@ -225,10 +225,11 @@ export class Props {
     ax /= al; az /= al;
     const k = it.kind;
     const fling = (0.9 + Math.random() * 0.5) / Math.sqrt(k.mass + 0.3);
-    it.vx = bus.vx * 1.1 * fling + ax * (2 + sp * 0.3);
-    it.vz = bus.vz * 1.1 * fling + az * (2 + sp * 0.3);
-    it.vy = (2.5 + sp * 0.55) * k.lift * (0.8 + Math.random() * 0.5);
-    const spin = (3 + sp * 0.6) * (0.6 + Math.random());
+    // 速いほど派手に飛ぶ（限界突破中はとくに）
+    it.vx = bus.vx * 1.2 * fling + ax * (2 + sp * 0.38);
+    it.vz = bus.vz * 1.2 * fling + az * (2 + sp * 0.38);
+    it.vy = Math.min(26, (3 + sp * 0.7) * k.lift * (0.8 + Math.random() * 0.5));
+    const spin = (3.5 + sp * 0.75) * (0.6 + Math.random());
     it.w.set(Math.random() - 0.5, (Math.random() - 0.5) * 0.6, Math.random() - 0.5).normalize().multiplyScalar(spin / Math.sqrt(k.mass + 0.2));
     it.state = 1;
     it.rest = 0;

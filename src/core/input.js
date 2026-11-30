@@ -2,7 +2,7 @@
 export class Input {
   constructor() {
     this.keys = new Set();
-    this.touch = { left: false, right: false, accel: false, brake: false };
+    this.touch = { left: false, right: false, accel: false, brake: false, drift: false, boost: false };
     this.pressed = new Set(); // 1フレームだけ立つ（R, Esc など）
     this._pointers = new Map(); // pointerId -> control name
     this.enabled = true;
@@ -26,13 +26,13 @@ export class Input {
   }
 
   _isGameKey(code) {
-    return ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code);
+    return ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight'].includes(code);
   }
 
   /** タッチ操作レイヤーを登録。data-ctl 属性を持つ要素がボタン */
   bindTouchLayer(layer) {
     const update = () => {
-      const t = { left: false, right: false, accel: false, brake: false };
+      const t = { left: false, right: false, accel: false, brake: false, drift: false, boost: false };
       for (const name of this._pointers.values()) if (name && name in t) t[name] = true;
       this.touch = t;
       for (const el of layer.querySelectorAll('[data-ctl]')) el.classList.toggle('active', !!t[el.dataset.ctl]);
@@ -81,7 +81,7 @@ export class Input {
   releaseAll() {
     this.keys.clear();
     this._pointers.clear();
-    this.touch = { left: false, right: false, accel: false, brake: false };
+    this.touch = { left: false, right: false, accel: false, brake: false, drift: false, boost: false };
     if (this._touchUpdate) this._touchUpdate();
   }
 
@@ -95,7 +95,8 @@ export class Input {
       throttle: k.has('KeyW') || k.has('ArrowUp') || t.accel,
       brake: k.has('KeyS') || k.has('ArrowDown') || t.brake,
       steer: (right ? 1 : 0) - (left ? 1 : 0),
-      handbrake: k.has('Space'),
+      handbrake: k.has('Space') || t.drift,
+      boost: k.has('ShiftLeft') || k.has('ShiftRight') || k.has('KeyE') || t.boost,
     };
   }
 

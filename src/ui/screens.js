@@ -241,6 +241,11 @@ export class Screens {
       .catch(() => {});
   }
 
+  /** タッチ操作のボタンを出しているか */
+  touchOn() {
+    return !document.body.classList.contains('no-touch');
+  }
+
   _applyTouchMode() {
     const mode = this.settings.touch;
     const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
@@ -370,7 +375,7 @@ export class Screens {
       '<caption>スコア内訳</caption>' +
       row('運賃収入', '+' + formatYen(r.fare), 'plus') +
       row(`定時ボーナス（最大 ${r.maxCombo} コンボ）`, '+' + formatYen(r.onTimeBonus), 'plus') +
-      row(`運転技術（ピタッ！${r.pita.perfect}回${r.rival.wins + r.rival.losses ? `・ライバル${r.rival.wins}勝` : ''}）`, '+' + formatYen(r.skillBonus), 'plus') +
+      row(`運転技術（ピタッ！${r.pita.perfect}回${r.driftCount ? `・ドリフト${r.driftCount}回` : ''}${r.rival.wins + r.rival.losses ? `・ライバル${r.rival.wins}勝` : ''}）`, '+' + formatYen(r.skillBonus), 'plus') +
       row(`巻きボーナス（速く走った区間 ${r.makiLegs || 0}）`, '+' + formatYen(r.makiBonus || 0), 'plus') +
       (r.hurry.total ? row(`急ぎ客のチップ（${r.hurry.done}/${r.hurry.total}人）`, '+' + formatYen(r.tips), 'plus') : '') +
       row('全停留所制覇ボーナス', r.allStopsBonus ? '+' + formatYen(r.allStopsBonus) : '¥0', 'plus') +

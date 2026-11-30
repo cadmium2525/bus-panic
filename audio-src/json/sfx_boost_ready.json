@@ -1,0 +1,16 @@
+{
+ "preset": "powerup",
+ "length": 0.7,
+ "fx": [
+  {
+   "type": "eq",
+   "bands": [
+    {
+     "type": "hp",
+     "freq": 260,
+     "slope": 24
+    }
+   ]
+  }
+ ]
+}

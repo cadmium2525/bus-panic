@@ -71,6 +71,7 @@
         <div class="speed"><b id="hud-speed">0</b><span>km/h</span></div>
         <div class="speed-bar"><i id="hud-speed-bar"></i></div>
         <div class="onboard" id="hud-onboard">乗車 0/60</div>
+        <div class="boost-gauge" id="hud-boost"><span class="bg-label">限界突破</span><span class="bg-track"><i id="hud-boost-bar"></i></span><span class="bg-key">Shift</span></div>
       </div>
       <div id="pita-guide" class="pita-guide hidden">
         <div class="pg-label" id="pg-label"></div>
@@ -89,6 +90,10 @@
         <div class="pad pad-left">
           <div class="tbtn steer" data-ctl="left" aria-label="左">◀</div>
           <div class="tbtn steer" data-ctl="right" aria-label="右">▶</div>
+        </div>
+        <div class="pad pad-extra">
+          <div class="tbtn drift" data-ctl="drift" aria-label="ドリフト">ドリフト<small>サイドブレーキ</small></div>
+          <div class="tbtn boost" data-ctl="boost" id="tbtn-boost" aria-label="限界突破">🔥<small>限界突破</small></div>
         </div>
         <div class="pad pad-right">
           <div class="tbtn brake" data-ctl="brake" aria-label="ブレーキ">ブレーキ<small>後退</small></div>
@@ -134,10 +139,12 @@
           <li>車は<b>左側通行</b>。地図のおすすめルートは U ターンしない大通りの道順です。交差点ではバスが優先（他の車は止まって待ちます）。</li>
           <li>制限時間内に終点へ。終点に早めに入って3秒停車すると、残りの停留所を通過して運行終了できます。</li>
           <li>ブレーキは踏み始めが弱く、長く踏むほど強くなります（軽く何度も踏めば微調整できます）。高速から思いきり踏むと<b>急ブレーキ</b>で乗客に怒られます。</li>
+          <li><b>限界突破ブースト</b>：Shift（スマホは🔥ボタン）を押している間、最高 120km/h で突っ走ります。ゲージはドリフト・ニアミス・ぶつけて壊す・宙に浮く・飛ばして走ることで溜まります。</li>
+          <li><b>ドリフト</b>：スペース（スマホは「ドリフト」）でサイドブレーキ。アクセルとハンドルを入れたまま放すと、そのまま横滑りが続きます。長く滑るほど「ドリフト代」がもらえます。吹っ飛ばした車が別の車に当たると<b>玉突き</b>。</li>
           <li><b>ピタ止め</b>：光の柱の真下（白い枠）にぴったり止めるとボーナス。近づくと画面上に「ピタ止めまで ○m」のガイドが出ます。止めた位置がずれたとき（1.5m 以上）は、少し止まったままにすると停車扱いになるので、その前に動けば止め直せます。<b>定時コンボ</b>が続くほど定時ボーナスが増えます（定刻から 5 秒以内なら定時）。</li>
           <li><b>ハプニング</b>：工事の通行止め（地図の ✕）、時間内に送り届けるとチップをくれる<b>急ぎの客</b>、客を横取りに来る<b>ライバルのバス</b>、カンカン鳴る<b>踏切</b>（突破すると ¥2,000）。</li>
           <li>まずは<b>入門コース</b>（停留所 5 か所・約 2 分）で操作に慣れましょう。<b>日替わりチャレンジ</b>は毎日条件が変わり、全員同じ条件で遊べます。<b>暴走モード</b>は 2 分間、壊せば壊すほど高得点（違う種類の物を続けて壊すと倍率アップ）。</li>
-          <li>自己ベストの走りは<b>ゴースト</b>として次の運行に現れます。<b>実績</b>は 24 種類。</li>
+          <li>自己ベストの走りは<b>ゴースト</b>として次の運行に現れます。<b>実績</b>は 26 種類。</li>
           <li>設定で「ハイライト動画を録る」をオンにすると、事故やピタ止めの瞬間が数秒の動画になり、結果画面から保存できます（PC は最初からオン）。</li>
         </ol>
         <table class="price">
@@ -156,10 +163,11 @@
           <div><kbd>W</kbd>/<kbd>↑</kbd> アクセル</div>
           <div><kbd>S</kbd>/<kbd>↓</kbd> ブレーキ・後退</div>
           <div><kbd>A</kbd><kbd>D</kbd>/<kbd>←</kbd><kbd>→</kbd> ハンドル</div>
-          <div><kbd>Space</kbd> サイドブレーキ</div>
+          <div><kbd>Space</kbd> サイドブレーキ（ドリフト）</div>
+          <div><kbd>Shift</kbd> 限界突破ブースト</div>
           <div><kbd>R</kbd> 路面へ復帰</div>
           <div><kbd>Esc</kbd> ポーズ　<kbd>M</kbd> 地図　<kbd>H</kbd> クラクション</div>
-          <div>📱 左下 ◀ ▶ でハンドル、右下でアクセル／ブレーキ（押しっぱなし・指のスライド対応）</div>
+          <div>📱 左下 ◀ ▶ でハンドル、右下でアクセル／ブレーキ、その上にドリフトと🔥限界突破（押しっぱなし・指のスライド対応）</div>
         </div>
         <button class="btn primary" data-back>もどる</button>
       </div>

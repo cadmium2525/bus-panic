@@ -254,6 +254,9 @@ export class Bus {
     this.tumbleV = 0;
     this._aLat = 0;
     this._aLong = 0;
+    this.driftK = 0; // ドリフトの深さ（0〜1）
+    this.drifting = false;
+    this.boosting = false; // 限界突破ブースト中
   }
 
   /** 乗車人数に応じて車内の頭を表示（0 番目は運転手） */
@@ -322,11 +325,16 @@ export class Bus {
     const rate = Math.sign(target) !== Math.sign(this.steer) && target !== 0 ? 5 : target === 0 ? 4 : 2.6 / (1 + speed / 20);
     this.steer += THREE.MathUtils.clamp(target - this.steer, -rate * dt, rate * dt);
 
-    // 加減速
+    // 加減速（限界突破中は最高速と加速が上がる）
     let along = 0;
+    const boost = this.boosting && !input.hold ? 1 : 0;
     if (input.throttle && !input.hold) {
+      const top = boost ? BUS.boostSpeed : BUS.maxSpeed * this.tuning.speed;
       if (vf < -0.5) along += BUS.brake * loadK;
-      else along += BUS.accel * this.tuning.accel * loadK * Math.max(0, 1 - Math.pow(Math.max(0, vf) / (BUS.maxSpeed * this.tuning.speed), 2));
+      else along += BUS.accel * this.tuning.accel * (boost ? BUS.boostAccel : 1) * loadK * Math.max(0, 1 - Math.pow(Math.max(0, vf) / top, 2));
+    } else if (boost && vf > -0.5) {
+      // アクセルを離していても限界突破中は押し出される
+      along += BUS.accel * BUS.boostAccel * 0.6 * Math.max(0, 1 - Math.pow(Math.max(0, vf) / BUS.boostSpeed, 2));
     }
     // 停車保持（乗降中・カウントダウン中など）
     if (input.hold) {
@@ -351,9 +359,16 @@ export class Bus {
     this.braking = !!input.brake && vf > 0.4;
     const prevVf = vf;
     vf += along * dt;
-    // 抵抗
-    const resist = BUS.rolling + BUS.drag * Math.abs(vf) + (input.handbrake ? 5 : 0);
-    if (!input.throttle && !(input.brake && vf <= 0.4)) {
+    // ドリフト：サイドブレーキで滑り始め、放してもアクセルとハンドルを入れていれば滑り続ける（パワースライド）
+    if (input.handbrake && Math.abs(vf) > 5 && !this.airborne) this.driftK = Math.min(1, this.driftK + dt * 5);
+    else {
+      const keep = input.throttle && input.steer !== 0 && this.slip > 2.2 && Math.abs(vf) > 5;
+      this.driftK = Math.max(0, this.driftK - dt * (keep ? 0.32 : 2.4));
+    }
+    const dk = this.driftK;
+    // 抵抗（サイドブレーキは少しだけ減速。アクセルを踏んでいればほとんど落ちない）
+    const resist = BUS.rolling + BUS.drag * Math.abs(vf) + (input.handbrake ? (input.throttle ? 0.8 : 2.6) : 0);
+    if (!input.throttle && !boost && !(input.brake && vf <= 0.4)) {
       if (vf > 0) vf = Math.max(0, vf - resist * dt);
       else if (vf < 0) vf = Math.min(0, vf + resist * dt);
     } else {
@@ -363,21 +378,25 @@ export class Bus {
     if (input.brake && prevVf > 0.4 && vf < 0) vf = 0;
 
     // 旋回（速度感応ステア＋横G制限）
-    const maxSteer = BUS.maxSteer / (1 + Math.abs(vf) / 16);
+    // 速いほどハンドルの切れ角は小さく。ドリフト中は大きく切れる（カウンターも当てやすい）
+    const maxSteer = (BUS.maxSteer / (1 + Math.abs(vf) / 16)) * (1 + 0.45 * this.driftK);
     const delta = this.steer * maxSteer;
     let yaw = (vf * Math.tan(delta)) / BUS.wheelBase;
-    const aMax = input.handbrake ? 16 : 11;
+    const aMax = 11 + 12 * dk;
     const yawMax = aMax / Math.max(3, Math.abs(vf));
     yaw = THREE.MathUtils.clamp(yaw, -yawMax, yawMax);
-    if (input.handbrake && Math.abs(vf) > 4) yaw *= 1.45;
+    if (Math.abs(vf) > 4) yaw *= 1 + 0.95 * dk; // ドリフト中は車体が大きく振れる
 
-    // 横滑り（グリップ）
-    const grip = (input.handbrake ? BUS.handbrakeGrip : BUS.grip) * (this.airborne ? 0.04 : 1);
+    // 横滑り（グリップ）。ドリフト中は低く、抜けると少しずつ戻る
+    const grip = (BUS.grip + (BUS.handbrakeGrip - BUS.grip) * Math.sqrt(dk)) * (this.airborne ? 0.04 : 1);
     vl *= Math.exp(-grip * dt);
 
+    const h0 = this.h;
     this.h += (yaw + this.spin) * dt;
     this.spin *= Math.exp(-5 * dt);
-    const nfx = Math.sin(this.h), nfz = Math.cos(this.h);
+    // ふだんは車体の向きに速度もついていく。ドリフト中は勢いが残って、車体だけが回る（横滑り）
+    const hv = h0 + (this.h - h0) * (1 - 0.92 * dk);
+    const nfx = Math.sin(hv), nfz = Math.cos(hv);
     const nrx = -nfz, nrz = nfx;
     this.vx = nfx * vf + nrx * vl;
     this.vz = nfz * vf + nrz * vl;
@@ -414,6 +433,7 @@ export class Bus {
     this.slip = Math.abs(vl);
     this.decel = this.braking ? -aLong : 0;
     this.handbrake = !!input.handbrake;
+    this.drifting = dk > 0.3 && this.slip > 2.2 && Math.abs(vf) > 4;
 
     // 衝突
     const before = Math.hypot(this.vx, this.vz);

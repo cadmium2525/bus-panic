@@ -1,0 +1,27 @@
+{
+ "preset": "whooshheavy",
+ "length": 1,
+ "tone": 0.5,
+ "fx": [
+  {
+   "type": "eq",
+   "bands": [
+    {
+     "type": "hp",
+     "freq": 220,
+     "slope": 24
+    }
+   ]
+  },
+  {
+   "type": "eq",
+   "bands": [
+    {
+     "type": "lowshelf",
+     "freq": 260,
+     "gain": -6
+    }
+   ]
+  }
+ ]
+}

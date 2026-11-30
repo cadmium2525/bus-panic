@@ -67,7 +67,9 @@ export const AUDIO = {
     "tip": "audio/sfx_tip.mp3",
     "rival": "audio/sfx_rival.mp3",
     "train_horn": "audio/sfx_train_horn.mp3",
-    "train_crash": "audio/sfx_train_crash.mp3"
+    "train_crash": "audio/sfx_train_crash.mp3",
+    "boost": "audio/sfx_boost.mp3",
+    "boost_ready": "audio/sfx_boost_ready.mp3"
   },
   "loops": {
     "engine": {

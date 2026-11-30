@@ -57,8 +57,9 @@ function buildCarGeo(type) {
 }
 
 export class Traffic {
-  constructor(scene, intersections, { count = 14, onHit, onHonk }) {
+  constructor(scene, intersections, { count = 14, onHit, onHonk, onChain }) {
     this.onHit = onHit;
+    this.onChain = onChain;
     this.onHonk = onHonk;
     this.nodes = intersections.map((it, i) => ({ id: i, x: it.x, z: it.z, c: it.c, r: it.r, nb: [] }));
     this._buildEdges();
@@ -375,6 +376,7 @@ export class Traffic {
         car.vx = Math.sin(car.h) * car.speed;
         car.vz = Math.cos(car.h) * car.speed;
       } else if (car.state === 'fly') {
+        this._chain(car);
         car.vy -= 20 * dt;
         car.x += car.vx * dt;
         car.z += car.vz * dt;
@@ -430,16 +432,44 @@ export class Traffic {
       return false;
     }
     const sp = Math.max(4, bus.speed);
+    // 速いほど高く遠くへ、くるくる回りながら吹っ飛ぶ
     car.state = 'fly';
     car.solid = false;
-    car.vx = -hit.nx * (3 + sp * 0.7) + bus.vx * 0.6;
-    car.vz = -hit.nz * (3 + sp * 0.7) + bus.vz * 0.6;
-    car.vy = 4 + sp * 0.45;
-    car.w.set(Math.random() - 0.5, (Math.random() - 0.5) * 2, Math.random() - 0.5).normalize().multiplyScalar(2 + sp * 0.4);
+    car.vx = -hit.nx * (3 + sp * 0.85) + bus.vx * 0.75;
+    car.vz = -hit.nz * (3 + sp * 0.85) + bus.vz * 0.75;
+    car.vy = Math.min(24, 4.5 + sp * 0.62);
+    car.w.set(Math.random() - 0.5, (Math.random() - 0.5) * 2, Math.random() - 0.5).normalize().multiplyScalar(2.5 + sp * 0.55);
     car.rest = 0;
     car.y = 0.01;
+    car.chainLeft = 3; // この車がぶつかって吹っ飛ばせる車の数（玉突き）
     this.onHit && this.onHit(car, t);
     return true;
+  }
+
+  /** 吹っ飛んでいる車が走っている車に当たると、その車も吹っ飛ぶ（玉突き） */
+  _chain(car, t) {
+    if (!(car.chainLeft > 0) || car.y > 3.5) return;
+    const sp = Math.hypot(car.vx, car.vz);
+    if (sp < 5) return;
+    for (const o of this.cars) {
+      if (o === car || o.state !== 'drive') continue;
+      const dx = o.x - car.x, dz = o.z - car.z;
+      if (dx * dx + dz * dz > 3.2 * 3.2) continue;
+      car.chainLeft--;
+      o.state = 'fly';
+      o.solid = false;
+      o.vx = car.vx * 0.6 + dx * 1.5;
+      o.vz = car.vz * 0.6 + dz * 1.5;
+      o.vy = Math.min(16, 4 + sp * 0.45);
+      o.w.set(Math.random() - 0.5, (Math.random() - 0.5) * 2, Math.random() - 0.5).normalize().multiplyScalar(2 + sp * 0.4);
+      o.rest = 0;
+      o.y = 0.01;
+      o.chainLeft = car.chainLeft;
+      car.vx *= 0.55;
+      car.vz *= 0.55;
+      this.onChain && this.onChain(o, t);
+      if (!(car.chainLeft > 0)) return;
+    }
   }
 
   sync(alpha) {
