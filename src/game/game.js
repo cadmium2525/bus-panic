@@ -462,7 +462,7 @@ export class Game {
       smokeDT: 0,
       boost: mode === 'rampage' ? 1 : BOOST.start,
       boosting: false,
-      boostHeld: false,
+      boostPrev: false,
       boostT: 0,
       nearMiss: 0,
       stuckT: 0,
@@ -1541,8 +1541,10 @@ export class Game {
   _updateBoost(dt, input) {
     const run = this.run;
     const bus = this.bus;
-    const want = !!input.boost && run.serving < 0 && !bus.airborne;
-    if (!run.boosting && want && !run.boostHeld && run.boost >= BOOST.minStart) {
+    // 押した瞬間に発動（押し続けなくてよい）。ゲージを全部使い切るまで続き、その間はアクセル全開
+    const pressed = !!input.boost && !run.boostPrev;
+    run.boostPrev = !!input.boost;
+    if (pressed && !run.boosting && run.serving < 0 && run.boost >= BOOST.minStart) {
       run.boosting = true;
       this.audio.play('boost', { volume: 0.9 });
       this.cam.shake = Math.max(this.cam.shake, 0.35);
@@ -1550,22 +1552,22 @@ export class Game {
       if (run.onboard > 0) this._voice('boost', 1, true);
     }
     if (run.boosting) {
-      run.boost = Math.max(0, run.boost - BOOST.drain * dt);
-      run.boostT += dt;
-      if (bus.speed * 3.6 >= 110) {
-        this._unlock('limit');
-        if (!run.boostClip) {
-          run.boostClip = true;
-          this._highlight('限界突破 時速110km超え', 50, 3, 0.15, 'boost');
+      // ブレーキを踏むか、乗降が始まったら解除（残りのゲージは取っておける）
+      if (input.brake || run.serving >= 0) run.boosting = false;
+      else {
+        run.boost = Math.max(0, run.boost - BOOST.drain * dt);
+        run.boostT += dt;
+        input.throttle = true;
+        if (bus.speed * 3.6 >= 110) {
+          this._unlock('limit');
+          if (!run.boostClip) {
+            run.boostClip = true;
+            this._highlight('限界突破 時速110km超え', 50, 3, 0.15, 'boost');
+          }
         }
-      }
-      // ゲージが尽きたら、一度離すまで使えない
-      if (!want || run.boost <= 0) {
-        run.boosting = false;
-        run.boostHeld = want;
+        if (run.boost <= 0) run.boosting = false;
       }
     }
-    if (!want) run.boostHeld = false;
     bus.boosting = run.boosting;
   }
 
@@ -1577,7 +1579,7 @@ export class Game {
     run.boost = Math.min(1, run.boost + amount * (run.rampage ? 1.6 : 1));
     if (before < 1 && run.boost >= 1) {
       this.audio.play('boost_ready', { volume: 0.7 });
-      this.hud.toast(this.ui.touchOn && this.ui.touchOn() ? '限界突破ゲージ満タン！ 🔥ボタンで加速' : '限界突破ゲージ満タン！ Shift で加速', 'achieve');
+      this.hud.toast(this.ui.touchOn && this.ui.touchOn() ? '限界突破ゲージ満タン！ 🔥ボタンをタップで発動' : '限界突破ゲージ満タン！ Shift で発動', 'achieve');
     }
     if (run.boost >= 0.5) this._hint('boost');
   }
