@@ -505,7 +505,8 @@ export class Bus {
     } else {
       // 地面に沿って走る。地面が急に下がると（ジャンプ台の頂上・跳ね橋の先）勢いで飛び出す
       const gv = (gNew - gOld) / dt;
-      if (this.gvy > 1.2 && gv < this.gvy - G * dt * 1.5) {
+      // 飛び出すのは「上っていた地面が急に下りに変わる」ところだけ（峠のカーブで勾配が少し変わるくらいでは跳ねない）
+      if (this.gvy > 1.2 && gv < Math.min(0.35 * this.gvy, this.gvy - G * dt * 1.5)) {
         this.airVy = Math.min(16, this.gvy * 1.25);
         this.air = Math.max(0.06, gOld + this.airVy * dt - gNew);
         this.takeoff = true;

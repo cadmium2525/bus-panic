@@ -8,25 +8,80 @@ import { TILE, T, tileAt, isDrivableType, MOUNTAIN_X0, CITY_N } from './map.js';
 const PTS = [
   [448, 32], [616, 32], [616, 80], [488, 80], [488, 128], [616, 128], [616, 176], [488, 176], [488, 224], [448, 224],
 ];
+// 中心線を「直線＋角を丸めた円弧」に分ける（角で道の高さが急に折れて、バスが跳ねないように）
+const FILLET = 9;
 const SEGS = [];
 {
   let s = 0;
+  const dirs = [];
   for (let i = 0; i < PTS.length - 1; i++) {
     const [ax, az] = PTS[i], [bx, bz] = PTS[i + 1];
     const len = Math.hypot(bx - ax, bz - az);
-    SEGS.push({ ax, az, bx, bz, len, s0: s, dx: (bx - ax) / len, dz: (bz - az) / len });
-    s += len;
+    dirs.push([(bx - ax) / len, (bz - az) / len, len]);
+  }
+  for (let i = 0; i < dirs.length; i++) {
+    const [dx, dz, len] = dirs[i];
+    const cutA = i > 0 ? FILLET : 0, cutB = i < dirs.length - 1 ? FILLET : 0;
+    const ax = PTS[i][0] + dx * cutA, az = PTS[i][1] + dz * cutA;
+    const L = len - cutA - cutB;
+    SEGS.push({ type: 'line', ax, az, dx, dz, len: L, s0: s, bx: ax + dx * L, bz: az + dz * L });
+    s += L;
+    if (i < dirs.length - 1) {
+      // 角の円弧（中心は曲がる側）
+      const [ex, ez] = dirs[i + 1];
+      const [vx, vz] = PTS[i + 1];
+      const cx = vx - dx * FILLET + ex * FILLET, cz = vz - dz * FILLET + ez * FILLET;
+      const a0 = Math.atan2(vz - dz * FILLET - cz, vx - dx * FILLET - cx);
+      const a1 = Math.atan2(vz + ez * FILLET - cz, vx + ex * FILLET - cx);
+      let da = a1 - a0;
+      while (da > Math.PI) da -= Math.PI * 2;
+      while (da < -Math.PI) da += Math.PI * 2;
+      const alen = Math.abs(da) * FILLET;
+      SEGS.push({ type: 'arc', cx, cz, R: FILLET, a0, da, len: alen, s0: s });
+      s += alen;
+    }
   }
 }
 export const PASS_LENGTH = SEGS[SEGS.length - 1].s0 + SEGS[SEGS.length - 1].len;
 
-// 高さの節目 [s, 高さ m]（停留所と峠は平ら）
+/** 区間 g の上でいちばん近い点：{ d: 距離, s: 道に沿った距離, x, z } */
+function project(g, x, z) {
+  if (g.type === 'line') {
+    const t = Math.max(0, Math.min(g.len, (x - g.ax) * g.dx + (z - g.az) * g.dz));
+    const px = g.ax + g.dx * t, pz = g.az + g.dz * t;
+    return { d: Math.hypot(x - px, z - pz), s: g.s0 + t };
+  }
+  const sign = Math.sign(g.da);
+  const ang = Math.atan2(z - g.cz, x - g.cx);
+  let u = (((ang - g.a0) * sign) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  const span = Math.abs(g.da);
+  if (u > span) u = u - span < Math.PI * 2 - u ? span : 0;
+  const a = g.a0 + sign * u;
+  const px = g.cx + Math.cos(a) * g.R, pz = g.cz + Math.sin(a) * g.R;
+  return { d: Math.hypot(x - px, z - pz), s: g.s0 + u * g.R };
+}
+
+/** いちばん近い峠道の点（距離 d と、道に沿った距離 s） */
+export function nearestOnPass(x, z) {
+  let best = { d: Infinity, s: 0 };
+  for (const g of SEGS) {
+    const p = project(g, x, z);
+    if (p.d < best.d) best = p;
+  }
+  return best;
+}
+
+// 停留所（峠入口・見晴らし台・峠の茶屋・温泉街）の道に沿った位置。ここは平らにする
+const stopS = (c, r) => nearestOnPass(c * TILE + TILE / 2, r * TILE + TILE / 2).s;
+const S_ENTRY = stopS(62, 3), S_VIEW = stopS(68, 10), S_CHAYA = stopS(68, 15), S_ONSEN = stopS(68, 22);
+const S_FOOT = SEGS[SEGS.length - 1].s0; // ふもと（最後の直線の始まり）
+// 高さの節目 [s, 高さ m]
 const KEYS = [
-  [0, 0], [34, 0], [72, 0], // 峠入口
-  [266, 20], [302, 20], // 見晴らし台
-  [434, 34], [470, 34], // 峠の茶屋（いちばん高い）
-  [618, 14], [654, 14], // 温泉街
-  [744, 0], [PASS_LENGTH + 10, 0], // ふもと
+  [0, 0], [S_ENTRY - 18, 0], [S_ENTRY + 20, 0], // 峠入口
+  [S_VIEW - 18, 20], [S_VIEW + 18, 20], // 見晴らし台
+  [S_CHAYA - 18, 34], [S_CHAYA + 18, 34], // 峠の茶屋（いちばん高い）
+  [S_ONSEN - 18, 14], [S_ONSEN + 18, 14], // 温泉街
+  [S_FOOT, 0], [PASS_LENGTH + 10, 0], // ふもと
 ];
 export const SUMMIT = 34;
 
@@ -65,18 +120,6 @@ export function passHeight(s) {
   return PROFILE[i] * (1 - f) + PROFILE[i + 1] * f;
 }
 
-/** いちばん近い峠道の点（距離 d と、道に沿った距離 s） */
-export function nearestOnPass(x, z) {
-  let best = { d: Infinity, s: 0 };
-  for (const g of SEGS) {
-    const t = Math.max(0, Math.min(g.len, (x - g.ax) * g.dx + (z - g.az) * g.dz));
-    const px = g.ax + g.dx * t, pz = g.az + g.dz * t;
-    const d = Math.hypot(x - px, z - pz);
-    if (d < best.d) best = { d, s: g.s0 + t };
-  }
-  return best;
-}
-
 const smooth = (a, b, x) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -92,11 +135,11 @@ export function terrainHeight(x, z) {
   // 近くの道の高さを距離で混ぜる（段々になった斜面）
   let sw = 0, sh = 0;
   for (const g of SEGS) {
-    const t = Math.max(0, Math.min(g.len, (x - g.ax) * g.dx + (z - g.az) * g.dz));
-    const d = Math.hypot(x - (g.ax + g.dx * t), z - (g.az + g.dz * t));
-    const w = 1 / (d * d + 30);
+    if (g.type !== 'line') continue;
+    const p = project(g, x, z);
+    const w = 1 / (p.d * p.d + 30);
     sw += w;
-    sh += w * passHeight(g.s0 + t);
+    sh += w * passHeight(p.s);
   }
   const mix = sh / sw;
   const k = smooth(10.6, 22, near.d);
@@ -210,10 +253,10 @@ export function buildMountain(scene, { decorDensity = 1, stops = [] } = {}) {
   }
   // 中央線（黄色の実線：峠は追い越し禁止）と外側線
   for (const g of SEGS) {
-    if (g.bx < MOUNTAIN_X0 && g.ax < MOUNTAIN_X0) continue;
+    if (g.type !== 'line' || (g.bx < MOUNTAIN_X0 && g.ax < MOUNTAIN_X0)) continue;
     const px = -g.dz, pz = g.dx;
-    for (let t = 9; t < g.len - 9; t += 2) {
-      const t1 = Math.min(g.len - 9, t + 2);
+    for (let t = 2; t < g.len - 2; t += 2) {
+      const t1 = Math.min(g.len - 2, t + 2);
       for (const [off, w, color] of [[0, 0.14, '#f2c230'], [7.4, 0.1, '#e8e8e2'], [-7.4, 0.1, '#e8e8e2']]) {
         const P = (tt, o) => {
           const x = g.ax + g.dx * tt + px * o, z = g.az + g.dz * tt + pz * o;
@@ -276,11 +319,10 @@ export function buildMountain(scene, { decorDensity = 1, stops = [] } = {}) {
     M.box(p.x - 0.08, p.y, p.z - 0.08, p.x + 0.08, p.y + 1.3, p.z + 0.08, '#555');
     M.box(p.x - 0.45, p.y + 1.25, p.z - 0.15, p.x + 0.45, p.y + 1.55, p.z + 0.15, '#2f3640'); // 望遠鏡
   }
-  // 峠の看板
+  // 峠の看板（峠の茶屋の向かい）
   {
-    const s = 452, g = SEGS[4];
-    const x = g.ax + g.dx * (s - g.s0) + 11.5, z = g.az - 11.5;
-    const y = passHeight(s);
+    const x = 68 * TILE + 4 + 11.5, z = 16 * TILE - 11.5;
+    const y = passHeight(S_CHAYA);
     M.box(x - 0.1, y, z - 0.1, x + 0.1, y + 3.2, z + 0.1, '#6b4f35');
     M.box(x + 3.9, y, z - 0.1, x + 4.1, y + 3.2, z + 0.1, '#6b4f35');
   }
@@ -292,7 +334,7 @@ export function buildMountain(scene, { decorDensity = 1, stops = [] } = {}) {
   mm.receiveShadow = true;
   group.add(rm, mm);
   scene.add(group);
-  return { group, summitSign: { x: SEGS[4].ax + SEGS[4].dx * (452 - SEGS[4].s0) + 13.5, y: passHeight(452) + 2.6, z: SEGS[4].az - 11.5 } };
+  return { group };
 }
 
 /** 峠道の上か（ミニマップ・カメラ用） */
