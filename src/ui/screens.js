@@ -350,6 +350,7 @@ export class Screens {
     $('rampage-desc').textContent = rb ? `ベスト ${rb.total.toLocaleString('ja-JP')}点` : '2分間ひたすら壊す';
     const got = Object.keys(loadAchievements()).length;
     $('ach-count').textContent = `${got}/${ACHIEVEMENTS.length}`;
+    if ($('ach-total')) $('ach-total').textContent = String(ACHIEVEMENTS.length);
   }
 
   _fillAchievements() {
@@ -481,7 +482,7 @@ export class Screens {
       '<caption>スコア内訳</caption>' +
       row('運賃収入', '+' + formatYen(r.fare), 'plus') +
       row(`定時ボーナス（最大 ${r.maxCombo} コンボ）`, '+' + formatYen(r.onTimeBonus), 'plus') +
-      row(`運転技術（ピタッ！${r.pita.perfect}回${r.driftCount ? `・ドリフト${r.driftCount}回` : ''}${r.jumps ? `・ジャンプ${r.jumps}回` : ''}${r.rival.wins + r.rival.losses ? `・ライバル${r.rival.wins}勝` : ''}）`, '+' + formatYen(r.skillBonus), 'plus') +
+      row(`運転技術（ピタッ！${r.pita.perfect}回${r.driftCount ? `・ドリフト${r.driftCount}回` : ''}${r.tougeDrift ? `（峠 ¥${r.tougeDrift.toLocaleString()}）` : ''}${r.jumps ? `・ジャンプ${r.jumps}回` : ''}${r.rival.wins + r.rival.losses ? `・ライバル${r.rival.wins}勝` : ''}）`, '+' + formatYen(r.skillBonus), 'plus') +
       row(`巻きボーナス（速く走った区間 ${r.makiLegs || 0}）`, '+' + formatYen(r.makiBonus || 0), 'plus') +
       (r.hurry.total || (r.specials && r.specials.length) ? row(`チップ（急ぎ客 ${r.hurry.done}/${r.hurry.total}・VIP・団体・スリル好き）`, '+' + formatYen(r.tips), 'plus') : '') +
       row('全停留所制覇ボーナス', r.allStopsBonus ? '+' + formatYen(r.allStopsBonus) : '¥0', 'plus') +

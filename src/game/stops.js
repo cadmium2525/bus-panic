@@ -4,6 +4,7 @@ import { buildSchedule, dwellTime } from './rules.js';
 import { RULES } from '../config.js';
 
 import { ROUTE, ROUTES } from './routes.js';
+import { mountainGround } from '../world/mountain.js';
 
 // 今の路線の停留所と出発地点（路線は URL で選ぶ。routes.js）
 export const STOP_DEFS = ROUTE.stops;
@@ -90,10 +91,31 @@ export function legPath(prevStop, stop, blocked = null, allowAlley = false, star
   return approachPath(from, stop, allowAlley, blocked, departDir(prevStop, start));
 }
 
-/** 時刻表用の区間の走行時間（停車時間・踏切待ちを除く）。自動運転の実測（3.1 秒 + 距離 ÷ 13.5m/s + 曲がり 1.2 秒）より少し遅い人を想定 */
-export function legTime(p) {
+/** 区間で上る高さと下る高さ（m）。峠の坂を時刻表に入れるため（街なかはどちらも 0） */
+export function legClimb(p) {
+  let up = 0, down = 0;
+  if (!p) return { up, down };
+  let prev = null;
+  for (const t of p.path) {
+    const c = tileCenter(t.c, t.r);
+    const h = c.x > 440 ? mountainGround(c.x, c.z) ?? 0 : 0;
+    if (prev != null) {
+      if (h > prev) up += h - prev;
+      else down += prev - h;
+    }
+    prev = h;
+  }
+  return { up, down };
+}
+
+/**
+ * 時刻表用の区間の走行時間（停車時間・踏切待ちを除く）。自動運転の実測（3.1 秒 + 距離 ÷ 13.5m/s + 曲がり 1.2 秒）より少し遅い人を想定。
+ * mul：路線ごとの想定速度の倍率（上級者向けの路線は締める）。上り坂は 1m 上るごとに遅く、下り坂は少し速く見積もる
+ */
+export function legTime(p, mul = ROUTE.scheduleMul || 1) {
   if (!p) return 25;
-  return RULES.scheduleLegSec + (p.tiles * TILE) / RULES.scheduleSpeed + (p.turns || 0) * RULES.scheduleTurnSec;
+  const { up, down } = legClimb(p);
+  return RULES.scheduleLegSec + (p.tiles * TILE) / (RULES.scheduleSpeed * mul) + (p.turns || 0) * RULES.scheduleTurnSec + up * RULES.scheduleUpSec - down * RULES.scheduleDownSec;
 }
 
 /** 経路が線路（踏切）を渡る回数 */
@@ -105,8 +127,8 @@ export function railCrossings(p) {
 }
 
 /** 時刻表に載せる区間の秒数：走行 ＋ 踏切待ちの余裕 ＋ 終点のロータリーに入る分 */
-export function legSeconds(p, stop) {
-  return legTime(p) + railCrossings(p) * RULES.crossingSlackSec + (stop && stop.terminal ? RULES.terminalExtraSec : 0);
+export function legSeconds(p, stop, mul) {
+  return legTime(p, mul) + railCrossings(p) * RULES.crossingSlackSec + (stop && stop.terminal ? RULES.terminalExtraSec : 0);
 }
 
 /** 時刻表に載せる停車時間（待っている客が全員乗った場合の乗降時間） */
@@ -132,9 +154,9 @@ export function courseSchedule(stops, course) {
   return buildSchedule(legs, { dwells: course.map((i) => scheduleDwell(stops[i])) });
 }
 
-export function createStops(defs = STOP_DEFS, start = START) {
-  // 区間ごとの所要時間（距離 ÷ 想定速度 ＋ 曲がり角 ＋ 踏切待ち）と停車時間を足して時刻表を作る
-  const legs = defs.map((s, i) => legSeconds(legPath(defs[i - 1], s, null, false, start), s));
+export function createStops(defs = STOP_DEFS, start = START, mul = ROUTE.scheduleMul || 1) {
+  // 区間ごとの所要時間（距離 ÷ 想定速度 ＋ 曲がり角 ＋ 坂 ＋ 踏切待ち）と停車時間を足して時刻表を作る
+  const legs = defs.map((s, i) => legSeconds(legPath(defs[i - 1], s, null, false, start), s, mul));
   const sched = buildSchedule(legs, { dwells: defs.map(scheduleDwell) });
   return defs.map((def, i) => ({
     index: i,

@@ -116,6 +116,7 @@ export class Game {
     this.effects = new Effects(this.scene, { lowQuality: this.qualityKey === 'low' });
     this.effects.ground = groundAt;
     this.ghost = new GhostBus(this.scene);
+    this.ghost.groundFn = groundAt;
     this.hints = new Hints();
     this.timeScale = 1;
     this.slowmo = 0;
@@ -497,28 +498,33 @@ export class Game {
     const P = this.police;
     if (!run.policeOn) return;
     const kmh = bus.speed * 3.6;
+    const chasing0 = P.state === 'chase';
     // 速度超過・限界突破で手配度が上がるのは、追われていないときだけ（追われている間は事故や踏切無視で上がる）
-    if (P.state === 'off') {
+    if (!chasing0) {
       if (kmh > POLICE.speedKmh) this._heat(POLICE.speeding * dt);
       if (run.boosting) this._heat(POLICE.boost * dt);
     }
-    if (P.state === 'off' && kmh < 60) run.heat = Math.max(0, run.heat - POLICE.cool * dt);
+    if (!chasing0 && kmh < 60) run.heat = Math.max(0, run.heat - POLICE.cool * dt);
     const stars = run.heat >= 90 ? 3 : run.heat >= 60 ? 2 : run.heat >= 30 ? 1 : 0;
-    if (stars > run.stars && P.state === 'chase') this.hud.toast(`手配度 ${'★'.repeat(stars)}！ パトカーが速くなった`, 'bad');
+    if (stars > run.stars && chasing0) this.hud.toast(`手配度 ${'★'.repeat(stars)}！ パトカーが速くなった`, 'bad');
     run.stars = stars;
-    // 出動（バスの後ろから）
-    if (stars >= 1 && P.state === 'off' && run.serving < 0 && run.policeCd < run.t) {
-      const spot = spotBehind(bus, 70) || spotBehind(bus, 40);
+    // 乗降中・停留所に止まりかけ・遮断機の前で待っている間は、パトカーは手を出さない
+    const atStop = run.stops[run.next] && inZone(this.stops[run.next], bus.x, bus.z) && bus.speed < 4;
+    const gateWait = bus.speed < 3.5 && this.stopper.shouldStop(bus.x, bus.z, bus.h) < 45;
+    const hold = run.serving >= 0 || atStop || gateWait;
+    // 出動（バスの後ろ 40m 以上離れたところから。近くにしか出られなければ少し待つ）
+    if (stars >= 1 && !chasing0 && P.state !== 'fly' && run.serving < 0 && !hold && run.policeCd < run.t) {
+      const spot = spotBehind(bus, 70, 40);
       if (spot) {
         P.start(spot.x, spot.z, spot.h, Math.min(14, bus.speed));
-        run.chase = { farT: 0, alleyT: 0, bustT: 0, dist: 70 };
+        run.chase = { farT: 0, alleyT: 0, bustT: 0, dist: 70, grace: run.t + 2, waitTold: false };
         this.audio.startLoop('siren');
         this.hud.big('パトカー出動！', `手配度 ${'★'.repeat(stars)}　追われている間は稼ぎ 2 倍！`, 2, 'bad');
         this._hint('police');
         if (run.onboard > 0) this._voice('police', 1, true);
       }
     }
-    if (P.state !== 'off') P.update(dt, bus, POLICE.speed[Math.max(1, stars)], this.traffic);
+    if (P.state !== 'off') P.update(dt, bus, POLICE.speed[Math.max(1, stars)], this.traffic, hold);
     const chasing = P.state === 'chase';
     this.hud.chased(chasing);
     if (!chasing) {
@@ -528,41 +534,53 @@ export class Game {
     const d = Math.hypot(P.x - bus.x, P.z - bus.z);
     run.chase.dist = d;
     this.audio.setLoopGain('siren', 0.45 * (d <= 15 ? 1 : d >= 220 ? 0 : Math.pow(1 - (d - 15) / 205, 1.5)));
-    // 御用：すぐ近くで止まっている（停留所で乗降中も）
-    if (d < POLICE.bustDist && (bus.speed < 3.5 || run.serving >= 0)) run.chase.bustT += dt;
+    // 乗降・遮断機待ちが終わってから 2.5 秒は御用にしない（発車ダッシュで振り切るチャンス）
+    if (hold) {
+      run.chase.grace = run.t + 2.5;
+      if (run.serving >= 0 && !run.chase.waitTold) {
+        run.chase.waitTold = true;
+        this.hud.toast('パトカーは乗降が終わるのを待っている… 発車ダッシュで振り切れ！', 'warn');
+      }
+    }
+    // 御用：すぐ近くで、遅く走っている（または止まっている）
+    if (d < POLICE.bustDist && bus.speed < 3.5 && run.t > run.chase.grace) run.chase.bustT += dt;
     else run.chase.bustT = 0;
     if (run.chase.bustT > POLICE.bustSec) return this._busted(Math.max(1, stars));
     // 振り切り：十分に離れるか、路地に逃げ込む
     const inAlley = tileAt(Math.floor(bus.x / TILE), Math.floor(bus.z / TILE)) === T.ALLEY;
     run.chase.farT = d > POLICE.escapeDist ? run.chase.farT + dt : 0;
     run.chase.alleyT = inAlley && d > 35 ? run.chase.alleyT + dt : 0;
-    if (run.chase.farT > POLICE.escapeSec || run.chase.alleyT > POLICE.alleySec) this._escaped(Math.max(1, stars), inAlley);
+    if (run.chase.farT > POLICE.escapeSec || run.chase.alleyT > POLICE.alleySec) this._escaped(Math.max(1, stars), inAlley ? 'alley' : 'far');
   }
 
   _busted(stars) {
     const run = this.run;
     const bus = this.bus;
-    this.police.stop();
+    // パトカーがバスの横に寄せて止まる。バスも少しのあいだ止められる
+    this.police.arrest(bus);
     this.audio.setLoopGain('siren', 0);
     this.audio.play('busted', { volume: 0.9 });
     run.heat = 0;
     run.policeCd = run.t + 8;
     run.busted++;
+    run.bustHold = run.t + 1.5;
+    this._floatWorld(this.police.x, 3.2, this.police.z, '止まりなさい！', 'fine');
     if (run.rampage) {
       this.hud.big('御用！', '暴れすぎて捕まった…', 1.8, 'bad');
       return;
     }
     const fine = POLICE.bustFine * stars * run.mods.fineMult;
     run.ledger.chargeEvent('police', fine, 'パトカーに御用', run.t);
+    // 金額は見出しに出すので、バスの上には重ねて出さない
     this.hud.big('御用！', `パトカーに捕まった −¥${fine.toLocaleString()}`, 2, 'bad');
-    this._floatWorld(bus.x, 4, bus.z, `御用！ −¥${fine.toLocaleString()}`, 'fine big');
     this._highlight('パトカーに御用', 45, 2.5, 0.2, 'police');
   }
 
-  _escaped(stars, inAlley) {
+  _escaped(stars, how) {
     const run = this.run;
     const bus = this.bus;
-    this.police.stop();
+    // パトカーはあきらめて止まる（赤色灯を消す）
+    this.police.giveUp();
     this.audio.setLoopGain('siren', 0);
     this.audio.play('escape', { volume: 0.8 });
     run.heat = 0;
@@ -571,8 +589,10 @@ export class Game {
     const bonus = POLICE.escapeBonus * stars;
     if (run.rampage) run.rampage.points += bonus * 2;
     else run.skill += bonus;
-    this.hud.big('振り切った！', `${inAlley ? '路地でまいた' : 'パトカーを置き去り'}　+¥${bonus.toLocaleString()}`, 2, 'good');
+    const why = how === 'alley' ? '路地でまいた' : how === 'bridge' ? '跳ね橋を飛んでまいた' : 'パトカーを置き去り';
+    this.hud.big('振り切った！', `${why}　+¥${bonus.toLocaleString()}`, 2, 'good');
     this._floatWorld(bus.x, 4, bus.z, `振り切り +¥${bonus.toLocaleString()}`, 'pita');
+    this._floatWorld(this.police.x, 3, this.police.z, 'あきらめた…', 'fine');
     if (stars >= 3) this._unlock('escape3');
     this._highlight('パトカーを振り切る', 40 + stars * 8, 2, 0.15, 'escape');
   }
@@ -663,6 +683,9 @@ export class Game {
     const course = intro ? INTRO.course.slice() : this.stops.map((s) => s.index);
     const seed = daily ? daily.seed : vs ? vs.s >>> 0 : this.debug.seed || (Math.random() * 4294967296) >>> 0;
     const rnd = seededRandom(seed);
+    // 電車の間隔・他の車の配置も種から（ハプニングの乱数とは別の流れ）
+    this.railway.rnd = seededRandom((seed ^ 0x51ed27) >>> 0);
+    this.traffic.rnd = seededRandom((seed ^ 0x7a1c55) >>> 0);
     // ハプニングの準備（工事の通行止めは小物として置く）
     const closures = planClosures(this.traffic.nodes, this.stops, START, rnd, mods.closures);
     const extra = closures.flatMap((c) => c.spawns);
@@ -733,6 +756,7 @@ export class Game {
       driftCur: 0,
       driftGap: 0,
       driftBonus: 0,
+      tougeDrift: 0,
       driftCount: 0,
       smokeDT: 0,
       boost: mode === 'rampage' ? 1 : BOOST.start,
@@ -1001,6 +1025,7 @@ export class Game {
       makiLegs: run.makiLegs,
       driftCount: run.driftCount,
       driftBonus: run.driftBonus,
+      tougeDrift: run.tougeDrift,
       chainHits: run.chainHits || 0,
       specials: run.specials.map((sp) => ({ type: sp.type, state: sp.state, mood: Math.round(sp.mood), thrill: Math.floor(sp.thrill) })),
       specialTips: run.specialTips || 0,
@@ -1031,10 +1056,10 @@ export class Game {
         };
       }),
       counts: {
-        cone: ledger.count('cone'),
-        sign: ledger.count('sign'),
-        guardrail: ledger.count('guardrail'),
-        car: ledger.count('car'),
+        cone: ledger.count('cone', !run.rampage),
+        sign: ledger.count('sign', !run.rampage),
+        guardrail: ledger.count('guardrail', !run.rampage),
+        car: ledger.count('car', !run.rampage),
         impact: ledger.count('impact'),
         reset: ledger.count('reset'),
         brake: ledger.count('brake'),
@@ -1079,6 +1104,8 @@ export class Game {
         rk: result.rank,
         t: Math.round(run.t * 10) / 10,
         a: run.stops.map((st) => (st.arrival != null ? Math.round(st.arrival * 10) / 10 : null)),
+        // 各停留所に着いた時点のスコア（道中のスコア差の表示用）
+        p: run.stops.map((st) => (st.scoreAt != null ? Math.round(st.scoreAt / 10) * 10 : null)),
       };
       encodeChallenge(meta, thinGhost(run.recorder.data)).then((code) => {
         if (this.lastResult === result) {
@@ -1283,6 +1310,10 @@ export class Game {
     if (this.slowmo > 0) {
       this.slowmo -= realDt;
       dt *= 0.3;
+    } else if (this.airSlow > 0) {
+      // 大ジャンプの頂上付近はスロー（横からのカメラで高さを見せる）
+      this.airSlow -= realDt;
+      dt *= 0.45;
     }
     if (inp.consume('Escape') || inp.consume('KeyP')) {
       if (this.state === 'paused') this.resume();
@@ -1352,8 +1383,8 @@ export class Game {
         const target = run.rampage ? this.stops[(1 + Math.floor(run.t / 14)) % this.stops.length] : run.stops[run.next] ? this.stops[run.next] : this.stops[this.stops.length - 1];
         input = this.autopilot.drive(this.bus, target, dt);
       } else input = this.input.drive();
-      // 乗降中はドアが開いているので発車できない
-      if (run.serving >= 0) input = { throttle: false, brake: false, steer: input.steer, handbrake: false, hold: true };
+      // 乗降中はドアが開いているので発車できない。御用の直後も少しのあいだ止められる
+      if (run.serving >= 0 || (run.bustHold || 0) > run.t) input = { throttle: false, brake: false, steer: input.steer, handbrake: false, hold: true };
     } else if (this.state === 'countdown' || this.state === 'title' || this.state === 'result') {
       input.hold = true;
     }
@@ -1380,6 +1411,7 @@ export class Game {
       onBoxHit: (b) => playing && this._onTrainHit(b),
     };
     this.bus.lastImpactJ = 0;
+    this._rivalBumped = false;
     const res = this.bus.step(dt, input, env);
     this.traffic.update(dt, this.bus, this.props);
     this.props.update(dt);
@@ -1417,11 +1449,23 @@ export class Game {
     const bus = this.bus;
     const skidding = (bus.slip > 2.6 && bus.speed > 4) || (bus.decel > 9.5 && bus.speed > 5) || (bus.handbrake && bus.speed > 4) || bus.drifting;
     this.audio.updateEngine(bus.speed, input.throttle, skidding ? Math.min(1, bus.speed / 12) : 0);
-    this.audio.updateRail(Math.min(this.railway.nearestWarn(bus.x, bus.z), this.drawbridge.bellDist(bus.x, bus.z)), this.railway.nearestTrain(bus.x, bus.z));
+    this.audio.updateRail(this.railway.nearestWarn(bus.x, bus.z), this.railway.nearestTrain(bus.x, bus.z));
+    // 跳ね橋の鐘（ゴーン、ゴーン…）：鳴っている間、0.8 秒ごとに少し音程を変えて打つ
+    const bd = this.drawbridge.bellDist(bus.x, bus.z);
+    if (bd < 200) {
+      run.bellT = (run.bellT || 0) - dt;
+      if (run.bellT <= 0) {
+        run.bellT = 0.8;
+        run.bellK = !run.bellK;
+        const v = bd <= 25 ? 1 : Math.pow(1 - (bd - 25) / 175, 1.6);
+        this.audio.play('bell', { volume: 0.55 * v, rate: run.bellK ? 1 : 0.94, max: 3 });
+      }
+    }
     run.recorder.sample(dt, bus.x, bus.z, bus.h);
 
     // 衝撃で乗客転倒
     run.impactCd -= dt;
+    if (this._rivalBumped) res.impact = 0;
     if (res.impact > 1.8 && (run.roughCd || 0) < run.t) {
       run.roughCd = run.t + 1;
       this._rough('impact');
@@ -1460,6 +1504,12 @@ export class Game {
     this._updateCrossing(dt);
     this._updateBridge(dt);
     this._updateJump(dt);
+    if (this._pendingHint && !bus.airborne) {
+      const id = this._pendingHint;
+      this._pendingHint = null;
+      this._hint(id);
+    }
+    if (ROUTE.id === 'touge') this._updateDownhill();
     if (run.rampage) this._updateRampage(dt);
     else {
       this._updateStops(dt);
@@ -1549,34 +1599,38 @@ export class Game {
     if (d > 230) run.bridgeArmed = true;
     // 順路が跳ね橋を渡るとき、バスが近づくと鐘が鳴って橋が上がる（待つか、回り道か、飛ぶか）
     if (!run.rampage && run.bridgeArmed && db.phase === 'down' && d < 200 && d > 85 && this._route) {
-      let along = 0, hit = false;
-      for (let i = 1; i < this._route.length; i++) {
-        const p = this._route[i], q = this._route[i - 1];
-        along += Math.hypot(p.x - q.x, p.z - q.z);
-        if (p.x > BRIDGE.x0 && p.x < BRIDGE.x1 && p.z > BRIDGE.z0 - 6 && p.z < BRIDGE.z1 + 6) {
-          hit = true;
-          break;
-        }
-      }
+      const hit = this._route.some((p) => p.x > BRIDGE.x0 && p.x < BRIDGE.x1 && p.z > BRIDGE.z0 - 6 && p.z < BRIDGE.z1 + 6);
       if (hit) {
         run.bridgeArmed = false;
         if (run.rnd() < (run.mods.bridge ?? 0.7)) {
           db.raise();
-          // 運行調整：待っても遅れにならないよう、ここから先の時刻表を後ろへずらす（飛べばそのぶん巻ける）
-          // 曲がり角や減速を入れて 10m/s ほどで橋まで来ると見積もる（自動運転の実測に合わせた）
-          const eta = along / 10;
-          const shift = Math.max(0, Math.min(20, Math.round(db.closeSec + 2 - eta)));
-          if (shift > 0) {
-            const k0 = run.course.indexOf(run.next);
-            for (let k = Math.max(0, k0); k < run.course.length; k++) this.stops[run.course[k]].scheduled += shift;
-            if (run.stops[run.next]) run.stops[run.next].legPlan = (run.stops[run.next].legPlan || 0) + shift;
-            run.limit += shift;
-            run.bridgeShift += shift;
-          }
-          this.hud.toast(`跳ね橋が上がります！ 待つか、飛ぶか！（運行調整 +${shift}秒）`, 'warn');
+          run.bridgeWait = 0;
+          run.bridgeWaitAcc = 0;
+          run.bridgeWaitDone = false;
+          this.hud.toast('跳ね橋が上がります！ 止まって待てば、待った時間は運行調整で取り戻せます', 'warn');
           this.hud.big('跳ね橋が上がる！', '止まって待つ？ 限界突破で飛ぶ？', 1.8, 'warn');
           this._hint('bridge');
         }
+      }
+    }
+    // 運行調整：遮断機の前で待っている時間を実際に測って、ここから先の時刻表を後ろへずらす（飛べばそのぶん巻ける）
+    if (!run.rampage && run.bridgeWait != null) {
+      const waiting = db.closed && bus.speed < 2 && db.shouldStop(bus.x, bus.z, bus.h) < 80;
+      if (waiting) {
+        run.bridgeWait += dt;
+        run.bridgeWaitAcc += dt;
+        while (run.bridgeWaitAcc >= 1) {
+          run.bridgeWaitAcc -= 1;
+          this._shiftTimetable(1);
+        }
+      } else if (!db.closed && !run.bridgeWaitDone) {
+        run.bridgeWaitDone = true;
+        // 止まるまでの減速と、また走り出すまでの加速のぶんも足す
+        if (run.bridgeWait > 1) {
+          this._shiftTimetable(4);
+          this.hud.toast(`運行調整 +${Math.round(run.bridgeWait) + 4}秒（跳ね橋を待ったぶん）`, 'good');
+        }
+        run.bridgeWait = null;
       }
     }
     // 遮断機を突破して上がりかけの橋へ（罰金はなし。手配度は上がる）
@@ -1593,6 +1647,16 @@ export class Game {
       run.splashT -= dt;
       if (run.splashT <= 0) this._afterSplash();
     }
+  }
+
+  /** ここから先の停留所の時刻表と制限時間を sec 秒後ろへずらす（跳ね橋待ちの運行調整） */
+  _shiftTimetable(sec) {
+    const run = this.run;
+    const k0 = run.course.indexOf(run.next);
+    for (let k = Math.max(0, k0); k < run.course.length; k++) this.stops[run.course[k]].scheduled += sec;
+    if (run.stops[run.next]) run.stops[run.next].legPlan = (run.stops[run.next].legPlan || 0) + sec;
+    run.limit += sec;
+    run.bridgeShift += sec;
   }
 
   _onSplash() {
@@ -1637,14 +1701,20 @@ export class Game {
       bus.takeoff = false;
       const db = this.drawbridge;
       const onBridge = bus.x > BRIDGE.x0 - 1 && bus.x < BRIDGE.x1 + 1 && bus.z > BRIDGE.z0 - 1 && bus.z < BRIDGE.z1 + 1 && db.angle > 0.08;
-      run.jump = { t0: run.t, x0: bus.x, z0: bus.z, peak: bus.alt, bridge: onBridge, fromN: bus.vz > 0 };
-      this.audio.play('boost_ready', { volume: 0.5 });
-      if (onBridge) this.slowmo = 0.7;
+      // 大ジャンプ（跳ね橋・勢いのあるジャンプ台）は横からのカメラとスローで見せる
+      const big = onBridge || bus.airVy > 8.5;
+      run.jump = { t0: run.t, x0: bus.x, z0: bus.z, peak: bus.alt, bridge: onBridge, angle: db.angle, fromN: bus.vz > 0, big, dir: Math.atan2(bus.vx, bus.vz), side: big ? this._jumpSide(bus) : 0 };
+      this.audio.play('jump', { volume: 0.8 });
     }
     const j = run.jump;
     if (!j) return;
     j.peak = Math.max(j.peak, bus.alt);
+    if (j.big && !j.slowed && bus.airborne && bus.airVy < 3) {
+      j.slowed = true;
+      this.airSlow = 0.9;
+    }
     if (bus.airborne) return;
+    this.airSlow = 0;
     // 着地
     run.jump = null;
     const air = run.t - j.t0;
@@ -1661,7 +1731,9 @@ export class Game {
       const across = j.fromN ? bus.z > BRIDGE.z0 + BRIDGE.leaf * 0.9 : bus.z < BRIDGE.z1 - BRIDGE.leaf * 0.9;
       if (across) {
         run.bridgeJumps++;
-        const amt = run.rampage ? 0 : 5000 * (run.mods.jumpMult || 1);
+        // 橋が高く上がっているほど難しい（上がりきりは限界突破が要る）ので、ご褒美も大きい
+        const lift = Math.min(1, j.angle / BRIDGE.maxAngle);
+        const amt = run.rampage ? 0 : Math.round((2000 + 4000 * lift) / 500) * 500 * (run.mods.jumpMult || 1);
         if (run.rampage) this._rampageHit(8000, '跳ね橋ジャンプ', bus.x, bus.z, 'bridge');
         else {
           run.skill += amt;
@@ -1670,7 +1742,8 @@ export class Game {
         this.audio.play('combo', { volume: 0.9 });
         this._unlock('bridge');
         this._highlight('跳ね橋ジャンプ', 95, 3.5, 0.2, 'bridge');
-        if (this.police.state === 'chase' && Math.hypot(this.police.x - bus.x, this.police.z - bus.z) > 30) run.bridgeEscape = run.t;
+        // パトカーは跳ね橋を飛べない：追われていれば、その場で振り切り
+        if (this.police.state === 'chase') this._escaped(Math.max(1, run.stars), 'bridge');
         return;
       }
     }
@@ -1684,6 +1757,24 @@ export class Game {
       if (dist >= 30) this._unlock('jump');
       if (dist >= 22) this._highlight('大ジャンプ', 70, 3, 0.2, 'jump');
     }
+  }
+
+  /** 大ジャンプを横から写すカメラの置き場所（右か左。建物にめり込むなら 0 = 横からは写さない） */
+  _jumpSide(bus) {
+    const fx = Math.sin(bus.h), fz = Math.cos(bus.h);
+    const ahead = Math.min(28, bus.speed * 0.9);
+    for (const side of [1, -1]) {
+      let ok = true;
+      for (let a = 0; a <= ahead && ok; a += 4) {
+        for (let d = 4; d <= 16 && ok; d += 3) {
+          const px = bus.x + fx * a - fz * side * d, pz = bus.z + fz * a + fx * side * d;
+          const rect = solidRectForTile(Math.floor(px / TILE), Math.floor(pz / TILE));
+          if (rect && px > rect.x0 - 1 && px < rect.x1 + 1 && pz > rect.z0 - 1 && pz < rect.z1 + 1) ok = false;
+        }
+      }
+      if (ok) return side;
+    }
+    return 0;
   }
 
   /** 電車にはねられた：バスが横転しながら吹っ飛ぶ */
@@ -1746,6 +1837,8 @@ export class Game {
     if (!spot) return;
     this.rival.start(spot.x, spot.z, spot.h, target, Math.min(12, this.bus.speed + 3));
     this.rival.targetIdx = targetIdx;
+    // 乗せ終わったら、その先の停留所のほうへ走り去る
+    this.rival.next = this.stops[targetIdx + 1] || null;
     run.rivalTarget = targetIdx;
     this.audio.play('rival', { volume: 0.8 });
     this.hud.big('ライバル出現！', `ギリギリ交通が「${target.name}」の客を狙っている`, 2.2, 'bad');
@@ -1775,6 +1868,8 @@ export class Game {
   _onRivalBump(hit) {
     const run = this.run;
     const r = this.rival.bus;
+    // ライバルとの接触は「乗客転倒」や VIP の機嫌には数えない（この物理ステップの衝撃を無視する）
+    this._rivalBumped = true;
     r.x -= hit.nx * hit.depth * 0.45;
     r.z -= hit.nz * hit.depth * 0.45;
     r.vx -= hit.nx * 2;
@@ -1941,11 +2036,24 @@ export class Game {
     });
     st.result = res;
     st.arrival = run.t;
-    // ゴースト対戦：相手との差
+    // ゴースト対戦：相手との差。勝敗は最終スコアなので、道中もスコアの差を主に見せる（タイム差は添えるだけ）
+    st.scoreAt = this._scoreNow();
     if (run.vs && run.vs.a && run.vs.a[i] != null) {
       const diff = run.t - run.vs.a[i];
       run.vsLast = diff;
-      setTimeout(() => this.run === run && this.hud.toast(`VS ${run.vs.n || '挑戦者'}：${diff <= 0 ? `${Math.abs(diff).toFixed(1)}秒リード！` : `${diff.toFixed(1)}秒遅れ…`}`, diff <= 0 ? 'good' : 'warn'), 900);
+      const timeText = diff <= 0 ? `${Math.abs(diff).toFixed(1)}秒リード` : `${diff.toFixed(1)}秒遅れ`;
+      const ps = run.vs.p && run.vs.p[i];
+      let text, good;
+      if (ps != null) {
+        const sd = st.scoreAt - ps;
+        good = sd >= 0;
+        const who = run.vs.n || '挑戦者';
+        text = sd === 0 ? `VS ${who}：スコア互角！（${timeText}）` : `VS ${who}：スコア ${sd > 0 ? '+' : '−'}¥${Math.abs(sd).toLocaleString()} ${sd > 0 ? 'リード！' : '負けている…'}（${timeText}）`;
+      } else {
+        good = diff <= 0;
+        text = `VS ${run.vs.n || '挑戦者'}：${timeText}${good ? '！' : '…'}（勝敗は最終スコア）`;
+      }
+      setTimeout(() => this.run === run && this.hud.toast(text, good ? 'good' : 'warn'), 900);
     }
     st.status = 'serving';
     st.boarded = 0;
@@ -2110,6 +2218,12 @@ export class Game {
     return err.along * sign;
   }
 
+  /** いまのスコア（見込み）：収入＋ボーナス＋運転技術・チップ・巻き − 罰金 */
+  _scoreNow() {
+    const run = this.run;
+    return Math.round(run.fare + run.bonus + run.skill + run.tips + run.maki - run.ledger.total());
+  }
+
   _boardOne(i) {
     const run = this.run;
     const st = run.stops[i];
@@ -2122,7 +2236,7 @@ export class Game {
     this.bus.setOnboard(run.onboard, RULES.capacity);
     if (run.onboard >= 45) this._unlock('full');
     this.audio.play('coin', { volume: 0.45, rate: 0.97 + Math.random() * 0.08, max: 3 });
-    this._floatWorld(this.bus.x, 3.6, this.bus.z, `+¥${RULES.farePerPassenger}`, 'fare');
+    this._floatWorld(this.bus.x, 3.6, this.bus.z, x2 > 1 ? `+¥${RULES.farePerPassenger * x2} ×2` : `+¥${RULES.farePerPassenger}`, 'fare');
   }
 
   // ---------------- 限界突破ブースト ----------------
@@ -2173,6 +2287,28 @@ export class Game {
     if (run.boost >= 0.5) this._hint('boost');
   }
 
+  /** 峠線の下り区間にいるか（ドリフト代 2 倍） */
+  _inDownhill() {
+    const run = this.run;
+    if (!run || run.rampage || run.serving >= 0) return false;
+    const s = this.stops[run.next];
+    return !!(s && s.downhill && this.bus.x > 440);
+  }
+
+  /** 峠の下りドリフト区間に入った・抜けたときの案内 */
+  _updateDownhill() {
+    const run = this.run;
+    const on = this._inDownhill();
+    if (on && !run.downhillOn) {
+      run.downhillOn = true;
+      run.downhillSeen = (run.downhillSeen || 0) + 1;
+      if (run.downhillSeen === 1) this.hud.big('下りのドリフト区間！', 'ここから温泉街・ふもとまで ドリフト代 2 倍', 2.2, 'go');
+    } else if (!on && run.downhillOn && run.serving < 0 && !(this.stops[run.next] && this.stops[run.next].downhill)) {
+      run.downhillOn = false;
+      if (run.tougeDrift > 0) this.hud.toast(`下りドリフト区間 おわり：峠ドリフト 合計 +¥${run.tougeDrift.toLocaleString()}`, 'good');
+    }
+  }
+
   /** ドリフトが終わった：長さに応じてドリフト代 */
   _endDrift() {
     const run = this.run;
@@ -2187,10 +2323,13 @@ export class Game {
       run.rampage.points += pts;
       this._floatWorld(bus.x, 4, bus.z, `ドリフト ${sec.toFixed(1)}秒 +${pts.toLocaleString()}`, 'fare');
     } else {
-      const bonus = Math.min(DRIFT.max, Math.round((sec * DRIFT.perSec) / 10) * 10) * (this.police.state === 'chase' ? 2 : 1);
+      // 峠の下りドリフト区間・パトカーに追われている間は 2 倍（重なれば 4 倍）
+      const down = this._inDownhill();
+      const bonus = Math.min(DRIFT.max, Math.round((sec * DRIFT.perSec) / 10) * 10) * (this.police.state === 'chase' ? 2 : 1) * (down ? 2 : 1);
       run.driftBonus += bonus;
       run.skill += bonus;
-      this._floatWorld(bus.x, 4, bus.z, `ドリフト ${sec.toFixed(1)}秒 +¥${bonus.toLocaleString()}`, 'pita');
+      if (down) run.tougeDrift += bonus;
+      this._floatWorld(bus.x, 4, bus.z, `${down ? '峠ドリフト' : 'ドリフト'} ${sec.toFixed(1)}秒 +¥${bonus.toLocaleString()}`, 'pita');
     }
     if (sec >= 1.5) this.audio.play('combo', { volume: 0.5 });
     if (sec >= 3) this._unlock('drift');
@@ -2323,6 +2462,11 @@ export class Game {
 
   _hint(id) {
     if (this.autopilot || this.settings.hints === false) return;
+    // 飛んでいる間は画面をふさがない：着地してから出す
+    if (this.bus.airborne) {
+      this._pendingHint = id;
+      return;
+    }
     const text = this.hints.take(id);
     if (text) this.hud.hint(text);
   }
@@ -2640,6 +2784,20 @@ export class Game {
     // 峠：カメラが山肌に埋まらないように
     if (want.x > 470 && want.z < 245) want.y = Math.max(want.y, groundAt(want.x, want.z) + 3.2);
     const look = new THREE.Vector3(pose.x + fx * (5 + 2 * K), 1.8 - 1.2 * K + gy + this.bus.air * 0.6, pose.z + fz * (5 + 2 * K));
+    // 大ジャンプ中は横（少し後ろ）から写して、高さと飛距離を見せる
+    const J = run && run.jump && run.jump.big && run.jump.side && this.state === 'playing' ? 1 : 0;
+    c.airK = (c.airK || 0) + (J - (c.airK || 0)) * Math.min(1, dt * (J ? 2.6 : 1.6));
+    if (c.airK > 0.01) {
+      const jd = run && run.jump ? run.jump.dir : pose.h;
+      const side = (run && run.jump && run.jump.side) || c.airSide || 1;
+      c.airSide = side;
+      const jx = Math.sin(jd), jz = Math.cos(jd);
+      const alt = this.bus.gy + this.bus.air;
+      const sx = pose.x - jz * side * 17 - jx * 5, sz = pose.z + jx * side * 17 - jz * 5;
+      const sy = Math.max(alt + 2.5, Math.max(0, gy) + 4);
+      want.lerp(new THREE.Vector3(sx, sy, sz), c.airK);
+      look.lerp(new THREE.Vector3(pose.x + jx * 6, alt + 1.2, pose.z + jz * 6), c.airK);
+    }
     if (this._camSnap) {
       c.pos.copy(want);
       c.look.copy(look);

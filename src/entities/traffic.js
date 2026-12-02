@@ -196,7 +196,7 @@ export class Traffic {
     let opts = b.nb.filter((n) => n !== car.from && this._open(b, n));
     if (!opts.length) opts = b.nb.filter((n) => this._open(b, n));
     if (!opts.length) opts = b.nb;
-    const next = opts[Math.floor(Math.random() * opts.length)];
+    const next = opts[Math.floor(this._rand() * opts.length)];
     const prevLine = this._lineFor(car.from, b);
     const turn = this._turnFor(prevLine, b, next);
     const line = this._lineFor(b, next);
@@ -207,14 +207,19 @@ export class Traffic {
     car.to = next;
   }
 
+  /** 乱数（運行ごとの種を渡されていればそれを使う：挑戦状の相手と同じ車の配置・曲がり方で始まる） */
+  _rand() {
+    return this.rnd ? this.rnd() : Math.random();
+  }
+
   spawn(car, avoid) {
     for (let tries = 0; tries < 40; tries++) {
-      const a = this.nodes[Math.floor(Math.random() * this.nodes.length)];
+      const a = this.nodes[Math.floor(this._rand() * this.nodes.length)];
       if (!a.nb.length) continue;
-      const b = a.nb[Math.floor(Math.random() * a.nb.length)];
+      const b = a.nb[Math.floor(this._rand() * a.nb.length)];
       if (!this._open(a, b)) continue;
       const line = this._lineFor(a, b);
-      const d = Math.random() * line.len;
+      const d = this._rand() * line.len;
       const x = line.p0.x + line.d.x * d, z = line.p0.z + line.d.z * d;
       if (avoid && Math.hypot(x - avoid.x, z - avoid.z) < (avoid.r || 70)) continue;
       if (this.cars.some((o) => o !== car && o.state === 'drive' && Math.hypot(o.x - x, o.z - z) < 12)) continue;

@@ -132,6 +132,15 @@ export function planRivals(stops, rnd, count) {
   return pickSpaced(1, stops.length - 4, count, 3, rnd);
 }
 
+/** 停留所の枠の少し先（ライバルが止まる場所）。自分のバスが枠に入る邪魔をしないように */
+export function beyondStop(stop, ahead = 14) {
+  const t = stop.travel || { x: 1, z: 0 };
+  const g = Object.create(stop);
+  g.target = { x: stop.target.x + t.x * ahead, z: stop.target.z + t.z * ahead };
+  g.zone = { cx: g.target.x, cz: g.target.z, hx: t.x ? 6 : stop.zone.hx, hz: t.z ? 6 : stop.zone.hz };
+  return g;
+}
+
 /** ライバル会社「ギリギリ交通」のバス */
 export class Rival {
   constructor(scene) {
@@ -176,6 +185,7 @@ export class Rival {
     this.ap.others = this.player ? [this.player] : null;
     this.ap.blocked = this.blocked;
     this.target = target;
+    this.goal = beyondStop(target);
     this.state = 'race';
     this.timer = 0;
     this.hidden = false;
@@ -196,8 +206,9 @@ export class Rival {
     let input = { throttle: false, brake: false, steer: 0, handbrake: false };
     let event = null;
     if (this.state === 'race') {
-      input = this.ap.drive(this.bus, this.target, dt);
-      if (inZone(this.target, this.bus.x, this.bus.z) && this.bus.speed < 1.5) {
+      // 乗り場の枠の先（自分のバスの邪魔にならない所）に止まる
+      input = this.ap.drive(this.bus, this.goal, dt);
+      if (inZone(this.goal, this.bus.x, this.bus.z) && this.bus.speed < 1.5) {
         this.state = 'dwell';
         this.timer = 3;
         this.bus.doorTarget = 1;
@@ -212,9 +223,11 @@ export class Rival {
         this.timer = 6;
       }
     } else if (this.state === 'leave' || this.state === 'giveup') {
-      input = { throttle: true, brake: false, steer: 0, handbrake: false };
+      // 発車したら次の停留所へ向かって普通に走る（道なりに曲がる）。自分のバスから離れたら消える
+      input = this.next ? this.ap.drive(this.bus, this.next, dt) : { throttle: true, brake: false, steer: 0, handbrake: false };
       this.timer -= dt;
-      if (this.timer <= 0) this.stop();
+      const far = this.player ? Math.hypot(this.player.x - this.bus.x, this.player.z - this.bus.z) > 70 : true;
+      if ((this.timer <= 0 && far) || this.timer < -20) this.stop();
     }
     if (this.state !== 'off') {
       this.bus.step(dt, input, env);
@@ -244,10 +257,10 @@ export class Rival {
   }
 }
 
-/** 自分のバスの後ろ（走れる場所）を探す */
-export function spotBehind(bus, dist) {
+/** 自分のバスの後ろ（走れる場所）を探す。minDist より近い場所には出さない */
+export function spotBehind(bus, dist, minDist = 8) {
   const fx = Math.sin(bus.h), fz = Math.cos(bus.h);
-  for (let d = dist; d > 8; d -= 4) {
+  for (let d = dist; d >= minDist; d -= 4) {
     const x = bus.x - fx * d, z = bus.z - fz * d;
     const t = tileAt(Math.floor(x / TILE), Math.floor(z / TILE));
     if (t === T.ROAD || t === T.BRIDGE || t === T.PLAZA) return { x, z, h: bus.h };

@@ -104,7 +104,10 @@ export class GhostBus {
     let dh = h1 - h0;
     if (dh > Math.PI) dh -= Math.PI * 2;
     if (dh < -Math.PI) dh += Math.PI * 2;
-    this.group.position.set(x0 + (x1 - x0) * a, 0, z0 + (z1 - z0) * a);
+    const gx = x0 + (x1 - x0) * a, gz = z0 + (z1 - z0) * a;
+    // 坂（峠・ジャンプ台・橋）では地面の高さに合わせる（跳ね橋のすき間の上などは 0 より下げない）
+    const gy = this.groundFn ? Math.max(0, this.groundFn(gx, gz)) : 0;
+    this.group.position.set(gx, gy, gz);
     this.group.rotation.y = h0 + dh * a;
     this.group.visible = true;
     // 自分のバスと重なっているときは目立たせない

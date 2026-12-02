@@ -44,8 +44,9 @@ const TOUGE_STOPS = [
   { name: '峠入口', kana: 'とうげいりぐち', c: 62, r: 3, curb: 'N', wait: 8, off: 3 },
   { name: '見晴らし台', kana: 'みはらしだい', c: 68, r: 10, curb: 'S', wait: 9, off: 5 },
   { name: '峠の茶屋', kana: 'とうげのちゃや', c: 68, r: 15, curb: 'N', wait: 10, off: 7 },
-  { name: '温泉街', kana: 'おんせんがい', c: 68, r: 22, curb: 'S', wait: 14, off: 8 },
-  { name: '山のふもと', kana: 'やまのふもと', c: 58, r: 28, curb: 'S', wait: 9, off: 7 },
+  // downhill：この停留所までの区間は峠の下り（ドリフト代 2 倍の「下りドリフト区間」）
+  { name: '温泉街', kana: 'おんせんがい', c: 68, r: 22, curb: 'S', wait: 14, off: 8, downhill: true },
+  { name: '山のふもと', kana: 'やまのふもと', c: 58, r: 28, curb: 'S', wait: 9, off: 7, downhill: true },
   { name: '工場前', kana: 'こうじょうまえ', c: 43, r: 18, curb: 'S', wait: 11, off: 6 },
   { name: '市民病院前', kana: 'しみんびょういんまえ', c: 38, r: 37, curb: 'E', wait: 12, off: 10 },
   { name: '東町', kana: 'ひがしまち', c: 54, r: 46, curb: 'W', wait: 9, off: 8 },
@@ -63,6 +64,7 @@ export const ROUTES = {
     // 営業所の前（東行き車線の 1 本南＝西行き車線）から西向きに出発
     start: { c: 13, r: 4, x: 13 * TILE + 4, z: 4.5 * TILE, heading: -Math.PI / 2 },
     weather: null, // くじ
+    scheduleMul: 1,
     rankScale: 1,
   },
   night: {
@@ -74,7 +76,9 @@ export const ROUTES = {
     stops: NIGHT_STOPS,
     start: { c: 13, r: 4, x: 13 * TILE + 4, z: 4.5 * TILE, heading: -Math.PI / 2 },
     weather: ['night', 'night', 'night', 'nightrain'],
-    rankScale: 0.72,
+    // 上級者向け：時刻表の想定速度を少し締め、S には跳ね橋ジャンプや振り切りのような「芸」が要る
+    scheduleMul: 1.06,
+    rankScale: 0.85,
   },
   touge: {
     id: 'touge',
@@ -86,7 +90,8 @@ export const ROUTES = {
     // 稲荷神社の手前（東行き車線）から東向きに出発
     start: { c: 41, r: 3, x: 41 * TILE + 4, z: 3.5 * TILE, heading: Math.PI / 2 },
     weather: ['day', 'day', 'dusk', 'rain'],
-    rankScale: 0.72,
+    scheduleMul: 1.06,
+    rankScale: 0.85,
   },
 };
 

@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { MeshBuilder } from '../world/meshBuilder.js';
 
 // 動く部分：x 296〜312（C 通り）、z 240〜272（川の上）。北と南の 2 枚の橋桁が、それぞれの岸を軸に跳ね上がる
-export const BRIDGE = { x0: 296, x1: 312, z0: 240, z1: 272, leaf: 16, gateN: 235, gateS: 277, maxAngle: 0.72 };
+// 上がりきると約 60°：すき間 16m・先端の高さ 14m。限界突破（時速 95km 前後）でないと届かない。上がりかけなら普通の速さでも飛べる
+export const BRIDGE = { x0: 296, x1: 312, z0: 240, z1: 272, leaf: 16, gateN: 235, gateS: 277, maxAngle: 1.05 };
 
 const PHASES = [
   ['warn', 4], // 鐘・遮断機が下りる

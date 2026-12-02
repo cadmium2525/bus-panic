@@ -79,7 +79,7 @@ export class Police {
   }
 
   start(x, z, h, speed = 12) {
-    Object.assign(this, { x, z, h, y: 0, speed, state: 'chase', path: null, replan: 0, t: 0 });
+    Object.assign(this, { x, z, h, y: 0, speed, state: 'chase', path: null, replan: 0, t: 0, gaveUp: false, waiting: false, arrestBus: null });
     this.group.visible = true;
     this.body.quaternion.identity();
     this.proxy.solid = true;
@@ -90,6 +90,54 @@ export class Police {
     this.state = 'off';
     this.group.visible = false;
     this.proxy.solid = false;
+  }
+
+  /** 御用：バスの右横（運転席側）に寄せて止まり、赤色灯を回したまま停車。バスが離れたら消える */
+  arrest(bus) {
+    if (this.state !== 'chase') return;
+    this.state = 'busted';
+    this.t = 0;
+    this.proxy.solid = false;
+    this.arrestBus = bus;
+  }
+
+  /** 振り切られた：あきらめて減速し、赤色灯を消して路肩に止まる */
+  giveUp() {
+    if (this.state !== 'chase') return;
+    this.state = 'giveup';
+    this.gaveUp = true;
+    this.t = 0;
+    this.proxy.solid = false;
+  }
+
+  /** 追跡を終えたパトカー（御用・あきらめ）の動き。バスから十分離れるか、しばらくたったら消える */
+  _after(dt, bus) {
+    this.t += dt;
+    if (this.state === 'busted' && this.arrestBus) {
+      // バスの右横・少し後ろへ寄せる（ゆっくり近づいて、向きもそろえる）
+      const b = this.arrestBus, fx = Math.sin(b.h), fz = Math.cos(b.h);
+      const tx = b.x - fz * 3.4 - fx * 1.2, tz = b.z + fx * 3.4 - fz * 1.2;
+      const k = 1 - Math.exp(-dt * 3);
+      this.x += (tx - this.x) * k;
+      this.z += (tz - this.z) * k;
+      let dh = b.h - this.h;
+      dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+      this.h += dh * k;
+      this.speed = 0;
+      if (this.t > 1.6) {
+        this.state = 'parked';
+        this.arrestBus = null;
+      }
+    } else if (this.state === 'giveup') {
+      this.speed = Math.max(0, this.speed - 7 * dt);
+      this.x += Math.sin(this.h) * this.speed * dt;
+      this.z += Math.cos(this.h) * this.speed * dt;
+      if (this.speed <= 0) this.state = 'parked';
+    }
+    this.y = this.groundFn ? Math.max(0, this.groundFn(this.x, this.z)) : 0;
+    const far = bus ? Math.hypot(bus.x - this.x, bus.z - this.z) : 0;
+    if (this.t > 30 || far > 140) this.stop();
+    this._sync(dt);
   }
 
   /** バスに吹っ飛ばされた */
@@ -115,8 +163,12 @@ export class Police {
     this.idx = 0;
   }
 
-  /** 追いかける。target はバス、maxSpeed は最高速 (m/s)。traffic を渡すと、ぶつかった車を跳ね飛ばす */
-  update(dt, target, maxSpeed, traffic) {
+  /**
+   * 追いかける。target はバス、maxSpeed は最高速 (m/s)。traffic を渡すと、ぶつかった車を跳ね飛ばす。
+   * hold：バスが乗降中・遮断機待ちのあいだは手を出さず、少し後ろ（約 22m）で待ち構える
+   */
+  update(dt, target, maxSpeed, traffic, hold = false) {
+    if (this.state === 'busted' || this.state === 'giveup' || this.state === 'parked') return this._after(dt, target);
     if (this.state === 'fly') {
       this.flyT += dt;
       this.vy -= 20 * dt;
@@ -166,6 +218,9 @@ export class Police {
     if (dB < 16) vt = Math.min(vt, (target.speed || 0) + 3 + dB * 0.3);
     // バスのすぐ後ろ（車体どうしがくっつく距離）では押さずに止まる
     if (dB < 9.5) vt = Math.min(vt, Math.max(0, (target.speed || 0) - 0.5));
+    // 乗降中・遮断機待ち：少し離れたところで待ち構える（発車したら追跡再開）
+    this.waiting = hold && dB < 30;
+    if (hold) vt = Math.min(vt, Math.max(0, (dB - 22) * 0.8));
     // 踏切・跳ね橋の遮断機の手前では止まる（パトカーは飛ばない）
     if (this.stopper) {
       const ds = this.stopper.shouldStop(this.x, this.z, this.h);
@@ -206,8 +261,11 @@ export class Police {
     // 赤色灯の点滅
     this.blink = (this.blink || 0) + dt;
     const on = Math.floor(this.blink * 5) % 2 === 0;
-    this.lamps[0].material = on ? this.lampA : this.lampB;
-    this.lamps[1].material = on ? this.lampB : this.lampA;
-    this.glow.material.opacity = this.state === 'chase' ? (on ? 0.9 : 0.5) : 0.2;
+    // あきらめたパトカーは赤色灯を消す（御用のあとは回したまま）
+    const lit = this.state === 'chase' || this.state === 'busted' || (this.state === 'parked' && !this.gaveUp) || this.state === 'fly';
+    this.lamps[0].material = lit && on ? this.lampA : this.lampB;
+    this.lamps[1].material = lit && !on ? this.lampA : this.lampB;
+    this.glow.visible = lit;
+    this.glow.material.opacity = this.state === 'chase' || this.state === 'busted' || this.state === 'parked' ? (on ? 0.9 : 0.5) : 0.2;
   }
 }

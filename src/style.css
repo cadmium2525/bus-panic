@@ -1823,7 +1823,7 @@ body.no-touch .hint {
   opacity: 0.85;
 }
 .vs-make {
-  margin-top: 10px;
+  margin: 8px 0;
   padding: 10px;
   border-radius: 10px;
   background: rgba(255, 140, 60, 0.12);
@@ -1892,4 +1892,51 @@ body.no-touch .hint {
 .route-row button.on {
   border-color: #ffd23f;
   background: rgba(255, 210, 63, 0.25);
+}
+
+/* 背の低い画面（スマホ横向き）：挑戦状のカードを 1 行に縮めて「出発進行」を画面内に */
+@media (max-height: 460px) {
+  .vs-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px auto 2px;
+    padding: 6px 10px;
+    max-width: 560px;
+    text-align: left;
+  }
+  .vs-card .vs-text {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .vs-head {
+    font-size: 13px;
+  }
+  .vs-body {
+    font-size: 11px;
+    margin: 0;
+    line-height: 1.35;
+  }
+  .vs-body b {
+    font-size: 12px;
+  }
+  .vs-card .btn.vs {
+    width: auto;
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 6px 12px;
+  }
+  .vs-card .btn.vs small {
+    display: none;
+  }
+  .vs-make {
+    padding: 6px 8px;
+  }
+  .vs-make-head {
+    font-size: 13px;
+    margin-bottom: 4px;
+  }
+  .vs-make-head small {
+    display: none;
+  }
 }

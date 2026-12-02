@@ -115,9 +115,10 @@ export class PenaltyLedger {
     for (const it of this.items) if (!filter || filter(it)) s += it.amount;
     return s;
   }
-  count(kind) {
+  /** 件数（paidOnly なら 0 円で済んだもの＝同じ柵の続きなどは数えない） */
+  count(kind, paidOnly = false) {
     let n = 0;
-    for (const it of this.items) if (it.kind === kind) n++;
+    for (const it of this.items) if (it.kind === kind && (!paidOnly || it.amount > 0)) n++;
     return n;
   }
 }

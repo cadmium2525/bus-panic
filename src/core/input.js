@@ -17,6 +17,7 @@ export class Input {
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyE') this.boostTap = performance.now();
       if (this._isGameKey(e.code)) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => {
@@ -46,6 +47,8 @@ export class Input {
       const name = ctlAt(e.clientX, e.clientY);
       if (!name) return;
       e.preventDefault();
+      // 🔥ボタンは一瞬のタップでも発動するように、押したことを覚えておく（次の運転入力で 1 回だけ使う）
+      if (name === 'boost') this.boostTap = performance.now();
       this._pointers.set(e.pointerId, name);
       try {
         layer.setPointerCapture(e.pointerId);
@@ -82,6 +85,7 @@ export class Input {
     this.keys.clear();
     this._pointers.clear();
     this.touch = { left: false, right: false, accel: false, brake: false, drift: false, boost: false };
+    this.boostTap = 0;
     if (this._touchUpdate) this._touchUpdate();
   }
 
@@ -96,8 +100,15 @@ export class Input {
       brake: k.has('KeyS') || k.has('ArrowDown') || t.brake,
       steer: (right ? 1 : 0) - (left ? 1 : 0),
       handbrake: k.has('Space') || t.drift,
-      boost: k.has('ShiftLeft') || k.has('ShiftRight') || k.has('KeyE') || t.boost,
+      boost: k.has('ShiftLeft') || k.has('ShiftRight') || k.has('KeyE') || t.boost || this._takeBoostTap(),
     };
+  }
+
+  /** 直前（0.3 秒以内）に押された🔥ボタン・Shift を 1 回だけ「押している」として返す（古い押下は捨てる） */
+  _takeBoostTap() {
+    const v = !!this.boostTap && performance.now() - this.boostTap < 300;
+    this.boostTap = 0;
+    return v;
   }
 
   consume(code) {

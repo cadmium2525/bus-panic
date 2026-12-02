@@ -314,7 +314,9 @@ export class Hud {
     // 直前に出した浮き文字と重なるなら、少しずらして積む
     const now = performance.now();
     this._recentFloats = (this._recentFloats || []).filter((f) => now - f.t < 900);
-    for (let k = 0; k < 4 && this._recentFloats.some((f) => Math.abs(f.x - x) < 150 && Math.abs(f.y - y) < 24); k++) y += 26;
+    // 下に積む余地がなければ上に積む
+    const step = y + 26 * 2 > this._floatFloor() ? -26 : 26;
+    for (let k = 0; k < 4 && this._recentFloats.some((f) => Math.abs(f.x - x) < 150 && Math.abs(f.y - y) < 24); k++) y += step;
     this._recentFloats.push({ x, y, t: now });
     let d = this.floatPool.pop();
     if (!d) {
@@ -332,15 +334,54 @@ export class Hud {
   }
 
   /** 大きな見出し（定時到着・遅延など）が出ている間は、その帯（画面の上から 22〜52%）にかからないよう y を下げる */
+  /** 浮き文字を置いてよい一番下（乗降バー・速度計より上。背の低い画面＝スマホ横向きで重ならないように） */
+  _floatFloor() {
+    let floor = window.innerHeight - 40;
+    for (const el of [this.el.dwell, this.el.speed && this.el.speed.closest('.speedo')]) {
+      if (!el || el.classList.contains('hidden')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height > 0) floor = Math.min(floor, r.top - 30);
+    }
+    return floor;
+  }
+
   _belowBig(y, gap) {
-    if (!this.el.big.classList.contains('show')) return y;
+    const floor = this._floatFloor();
+    if (!this.el.big.classList.contains('show')) return Math.min(y, floor);
     // 見出しの実際の位置（画面の高さで変わる）から帯を決める
     const r = this.el.big.getBoundingClientRect();
     const top = r.top - 30, bottom = r.bottom;
-    return y > top && y < bottom + gap ? bottom + gap : y;
+    if (!(y > top && y < bottom + gap)) return Math.min(y, floor);
+    // 見出しの下に入りきらなければ、見出しの上に出す
+    if (bottom + gap <= floor) return bottom + gap;
+    return Math.max(70, top - 34);
   }
 
+  /**
+   * 大きな見出し。前の見出しが出たばかり（読み終わる前）なら順番待ちにして、読める時間（最低 1.1 秒）を残してから出す。
+   * カウントダウンの数字はすぐ出す
+   */
   big(main, sub = '', dur = 1.6, kind = '') {
+    const now = performance.now();
+    if (kind !== 'count' && now < (this._bigMinUntil || 0)) {
+      this._bigQueue = this._bigQueue || [];
+      // 同じ見出しが続けて来たら新しいほうだけ残す（定時コンボの数字など）
+      this._bigQueue = this._bigQueue.filter((q) => q[0] !== main);
+      this._bigQueue.push([main, sub, dur, kind]);
+      if (this._bigQueue.length > 3) this._bigQueue.shift();
+      if (!this._bigQueueTimer) this._bigQueueTimer = setTimeout(() => this._nextBig(), this._bigMinUntil - now);
+      return;
+    }
+    this._showBig(main, sub, dur, kind);
+  }
+
+  _nextBig() {
+    this._bigQueueTimer = null;
+    const q = this._bigQueue && this._bigQueue.shift();
+    if (q) this._showBig(...q);
+  }
+
+  _showBig(main, sub, dur, kind) {
     const e = this.el;
     e.bigMain.textContent = main;
     e.bigSub.textContent = sub;
@@ -350,10 +391,18 @@ export class Hud {
     e.big.classList.add('pop');
     clearTimeout(this._bigTimer);
     this._bigTimer = setTimeout(() => e.big.classList.remove('show'), dur * 1000);
+    const min = kind === 'count' ? 0 : Math.min(dur, 1.1) * 1000;
+    this._bigMinUntil = performance.now() + min;
+    // 順番待ちがあれば、読める時間がたったら次へ
+    if (this._bigQueue && this._bigQueue.length && !this._bigQueueTimer) this._bigQueueTimer = setTimeout(() => this._nextBig(), min);
   }
 
   hideBig() {
     clearTimeout(this._bigTimer);
+    clearTimeout(this._bigQueueTimer);
+    this._bigQueueTimer = null;
+    this._bigQueue = [];
+    this._bigMinUntil = 0;
     this.el.big.classList.remove('show');
   }
 

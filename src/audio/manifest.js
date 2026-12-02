@@ -73,7 +73,8 @@ export const AUDIO = {
     "busted": "audio/sfx_busted.mp3",
     "escape": "audio/sfx_escape.mp3",
     "jump": "audio/sfx_jump.mp3",
-    "thunder": "audio/sfx_thunder.mp3"
+    "thunder": "audio/sfx_thunder.mp3",
+    "bell": "audio/sfx_bell.mp3"
   },
   "loops": {
     "engine": {

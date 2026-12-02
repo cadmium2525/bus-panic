@@ -164,7 +164,8 @@ export class Railway {
   update(dt) {
     this.timer -= dt;
     if (this.timer <= 0) {
-      this.timer = this.period * (0.85 + Math.random() * 0.3);
+      // 乱数は運行ごとの種から（挑戦状の相手と同じ間隔で電車が来る）
+      this.timer = this.period * (0.85 + (this.rnd || Math.random)() * 0.3);
       this._spawn();
     }
     for (const t of this.trains) {

@@ -341,13 +341,16 @@ export class Bus {
     // 加減速（限界突破中は最高速と加速が上がる）
     let along = 0;
     const boost = this.boosting && !input.hold ? 1 : 0;
+    // 急な坂（跳ね橋の桁）ではタイヤが空回りして、エンジンの力が伝わりにくい（ゆるい坂ではほぼ 1）
+    const sl0 = this.slope || 0;
+    const traction = Math.min(1, 1.15 / (1 + sl0 * sl0));
     if (input.throttle && !input.hold) {
       const top = boost ? BUS.boostSpeed : BUS.maxSpeed * this.tuning.speed;
       if (vf < -0.5) along += BUS.brake * loadK;
-      else along += BUS.accel * this.tuning.accel * (boost ? BUS.boostAccel : 1) * loadK * Math.max(0, 1 - Math.pow(Math.max(0, vf) / top, 2));
+      else along += BUS.accel * this.tuning.accel * (boost ? BUS.boostAccel : 1) * loadK * traction * Math.max(0, 1 - Math.pow(Math.max(0, vf) / top, 2));
     } else if (boost && vf > -0.5) {
       // アクセルを離していても限界突破中は押し出される
-      along += BUS.accel * BUS.boostAccel * 0.6 * Math.max(0, 1 - Math.pow(Math.max(0, vf) / BUS.boostSpeed, 2));
+      along += BUS.accel * BUS.boostAccel * 0.6 * traction * Math.max(0, 1 - Math.pow(Math.max(0, vf) / BUS.boostSpeed, 2));
     }
     // 停車保持（乗降中・カウントダウン中など）
     if (input.hold) {
@@ -376,10 +379,13 @@ export class Bus {
       const hb = BUS.wheelBase / 2;
       const gF = this.groundFn(this.x + fx * hb, this.z + fz * hb), gB = this.groundFn(this.x - fx * hb, this.z - fz * hb);
       // 崖（跳ね橋のすき間）の向こうは見ない：残ったほうのタイヤと車体の真ん中で傾きを測る
-      const fOk = gF > this.gy - 3.5, bOk = gB > this.gy - 3.5;
+      // （急な橋桁ではタイヤどうしの高さの差が 5m 近くになるので、それより大きな段差だけを崖とみなす）
+      const cliff = hb * 2.3;
+      const fOk = gF > this.gy - cliff, bOk = gB > this.gy - cliff;
       const sl = fOk && bOk ? (gF - gB) / BUS.wheelBase : fOk ? (gF - this.gy) / hb : bOk ? (this.gy - gB) / hb : 0;
-      this.slope = THREE.MathUtils.clamp(sl, -0.9, 0.9);
-      along -= 9.8 * this.slope;
+      // 跳ね橋の急な桁（60° 近く）も扱えるように。坂に沿った速さ vf に重力の坂方向の成分（g·sinθ）がかかる
+      this.slope = THREE.MathUtils.clamp(sl, -2.2, 2.2);
+      along -= (9.8 * this.slope) / Math.sqrt(1 + this.slope * this.slope);
     }
     const prevVf = vf;
     vf += along * dt;
@@ -425,8 +431,10 @@ export class Bus {
     const nrx = -nfz, nrz = nfx;
     this.vx = nfx * vf + nrx * vl;
     this.vz = nfz * vf + nrz * vl;
-    this.x += this.vx * dt;
-    this.z += this.vz * dt;
+    // 速さは坂に沿った速さ。水平に進むのは cosθ 倍（急な坂ほど前に進まない）
+    const cs = 1 / Math.sqrt(1 + this.slope * this.slope);
+    this.x += this.vx * dt * cs;
+    this.z += this.vz * dt * cs;
     this._vertical(dt);
 
     // 姿勢（ロール・ピッチ）用の加速度
@@ -507,7 +515,12 @@ export class Bus {
       const gv = (gNew - gOld) / dt;
       // 飛び出すのは「上っていた地面が急に下りに変わる」ところだけ（峠のカーブで勾配が少し変わるくらいでは跳ねない）
       if (this.gvy > 1.2 && gv < Math.min(0.35 * this.gvy, this.gvy - G * dt * 1.5)) {
-        this.airVy = Math.min(16, this.gvy * 1.25);
+        // 飛び出す向きは坂の向き：坂に沿った速さを水平（cosθ）と上向きに分ける
+        const c = 1 / Math.sqrt(1 + this.slope * this.slope);
+        this.vx *= c;
+        this.vz *= c;
+        // 頂上を計算の 1 刻みの途中でまたぐと上りの速さが小さく出るので、その前の刻みの値も見る
+        this.airVy = Math.min(16, Math.max(this.gvy, this.gvyPrev || 0) * 1.25);
         this.air = Math.max(0.06, gOld + this.airVy * dt - gNew);
         this.takeoff = true;
         this.gvy = 0;
@@ -516,7 +529,10 @@ export class Bus {
         this.airVy = Math.min(0, this.gvy);
         this.air = gOld - gNew;
         this.gvy = 0;
-      } else this.gvy = gv;
+      } else {
+        this.gvyPrev = this.gvy;
+        this.gvy = gv;
+      }
       if (this.tumble !== 0) {
         // 着地したら、近いほうの向きに起き上がる（必ずタイヤが下）
         const up = Math.round(this.tumble / (Math.PI * 2)) * Math.PI * 2;
@@ -671,7 +687,7 @@ export class Bus {
     }
     // 坂の傾き。飛んでいる間は放物線に沿って機首が上下する
     const sp = this.airborne && !this.tumbleV ? -Math.atan2(this.airVy, Math.max(6, Math.abs(this.vf))) * 0.55 : -Math.atan(this.slope || 0);
-    this.slopeP += (THREE.MathUtils.clamp(sp, -0.6, 0.6) - this.slopeP) * Math.min(1, dt * (this.airborne ? 3 : 10));
+    this.slopeP += (THREE.MathUtils.clamp(sp, this.airborne ? -0.6 : -1.1, this.airborne ? 0.6 : 1.1) - this.slopeP) * Math.min(1, dt * (this.airborne ? 3 : 10));
     this.wheelRot += (this.vf * dt) / 0.52;
     this.doorOpen += THREE.MathUtils.clamp(this.doorTarget - this.doorOpen, -dt * 2.5, dt * 2.5);
     this.blink += dt;

@@ -35,6 +35,8 @@ export const RULES = {
   scheduleSpeed: 12.7, // 想定速度 (m/s)
   scheduleLegSec: 4.6, // 区間ごとの発進・減速のぶん（踏切待ちの余裕の一部を含む）
   scheduleTurnSec: 1.3, // 曲がり角 1 つあたりのロス
+  scheduleUpSec: 0.15, // 上り坂：1m 上るごとに足す秒数（峠）
+  scheduleDownSec: 0.05, // 下り坂：1m 下るごとに引く秒数
   scheduleDwellSec: 4, // 停車時間の既定値（停留所ごとの乗降人数から計算できないとき）
   scheduleDwellExtraSec: 0.5, // 乗降時間に足す余裕
   terminalExtraSec: 3, // 終点のロータリーに入る分
@@ -76,7 +78,7 @@ export const POLICE = {
   speedKmh: 75, // これより速く走ると手配度が上がる
   speeding: 4, // 速度超過（1 秒あたり）
   boost: 6, // 限界突破中（1 秒あたり、速度超過に上乗せ）
-  crossing: 30, // 踏切無視
+  crossing: 35, // 踏切無視・跳ね橋の遮断機突破（1 回で ★1 になる）
   crash: 12, // 他の車にぶつけた
   chain: 6, // 玉突き
   prop: 1.5, // 小物を壊した

@@ -83,6 +83,15 @@ export const SFX = {
     ],
     fx: [HP(200), { type: 'reverb', size: 0.9, decay: 1, mix: 0.15 }],
   },
+  bell: {
+    // 跳ね橋の鐘 1 打（ゴーン。踏切より低く、長く響く。鳴っている間はゲームがくり返し鳴らす）
+    length: 1.6,
+    layers: [
+      { src: 'modal', freq: 520, modes: [[1, 0.9, 1], [2.01, 0.6, 0.5], [2.76, 0.45, 0.35], [4.07, 0.3, 0.2], [0.5, 1.2, 0.45]], amp: { a: 0.001, h: 0.05, d: 1.3 }, gain: -2 },
+      { src: 'noise', filter: { type: 'bp', freq: 1700, q: 2 }, amp: { a: 0.0005, d: 0.03 }, gain: -14 },
+    ],
+    fx: [HP(220), { type: 'reverb', size: 0.8, decay: 1.1, mix: 0.2 }],
+  },
   jump: {
     // ジャンプ台から飛び出す（ビュオッ）
     layers: [
