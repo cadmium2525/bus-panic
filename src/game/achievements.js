@@ -26,6 +26,8 @@ export const ACHIEVEMENTS = [
   { id: 'rival', icon: '🏁', name: 'ライバル撃破', desc: 'ギリギリ交通より先に停留所へ着く' },
   { id: 'vipcalm', icon: '🎩', name: 'お抱え運転手', desc: 'VIP を機嫌 90% 以上で送り届ける' },
   { id: 'thrill5', icon: '🎢', name: '絶叫マシン', desc: 'スリル好きのスリルを 5/5 にして送り届ける' },
+  { id: 'escape3', icon: '🚨', name: '逃げ切り', desc: '手配度 ★★★ からパトカーを振り切る' },
+  { id: 'ram', icon: '🚓', name: '公務執行妨害', desc: 'パトカーを吹っ飛ばす' },
   { id: 'tipking', icon: '💰', name: 'チップ長者', desc: '1 回の運行で急ぎのお客さんを 3 人間に合わせる' },
   { id: 'daily', icon: '📅', name: '日替わり完走', desc: '日替わりチャレンジで終点にたどり着く' },
   { id: 'rampage', icon: '🦖', name: '怪獣バス', desc: '暴走モードで 100,000 点以上' },

@@ -446,6 +446,20 @@ export class Traffic {
     return true;
   }
 
+  /** 罰金なしで車を跳ね飛ばす（パトカーが押しのけたときなど） */
+  knock(car, vx, vz, vy) {
+    if (car.state !== 'drive') return;
+    car.state = 'fly';
+    car.solid = false;
+    car.vx = vx;
+    car.vz = vz;
+    car.vy = Math.min(16, vy);
+    car.w.set(Math.random() - 0.5, (Math.random() - 0.5) * 2, Math.random() - 0.5).normalize().multiplyScalar(3 + Math.hypot(vx, vz) * 0.3);
+    car.rest = 0;
+    car.y = 0.01;
+    car.chainLeft = 0;
+  }
+
   /** 吹っ飛んでいる車が走っている車に当たると、その車も吹っ飛ぶ（玉突き） */
   _chain(car, t) {
     if (!(car.chainLeft > 0) || car.y > 3.5) return;

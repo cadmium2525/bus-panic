@@ -1,6 +1,7 @@
 // ゲーム本体: 描画・ループ・状態遷移・停留所処理・スコア
 import * as THREE from 'three';
-import { RULES, PENALTY, QUALITY, PHYSICS_DT, BUS, RAMPAGE, INTRO, BOOST, DRIFT, SPECIAL } from '../config.js';
+import { RULES, PENALTY, QUALITY, PHYSICS_DT, BUS, RAMPAGE, INTRO, BOOST, DRIFT, SPECIAL, POLICE } from '../config.js';
+import { Police } from '../entities/police.js';
 import { buildCity } from '../world/city.js';
 import { createSky } from '../world/sky.js';
 import { MeshBuilder } from '../world/meshBuilder.js';
@@ -43,6 +44,7 @@ const VOICES = {
   drift: ['滑ってる〜！', 'ドリフト！？', '横向いてる！', 'きゃー！'],
   air: ['飛んでる！？', '浮いた〜！'],
   near: ['ひぃっ！', 'ぶつかる！', 'かすった！？'],
+  police: ['パトカーだ！', '捕まる〜！', '逃げて！', 'サイレンが…'],
   thrill: ['最高〜！', 'もっと！', 'ひゃっほう！', 'これこれ！'],
   vip: ['…（無言）', '丁寧に頼むよ', 'ほう、上手いね'],
 };
@@ -120,6 +122,7 @@ export class Game {
     this.traffic.railway = this.railway;
     this.rival = new Rival(this.scene);
     this.rival.railway = this.railway;
+    this.police = new Police(this.scene);
     this.rival.traffic = this.traffic;
     this.rival.player = this.bus;
     this.traffic.extraBuses = [this.rival];
@@ -446,6 +449,130 @@ export class Game {
     }
   }
 
+  // ---------------- パトカー ----------------
+  _heat(amount) {
+    const run = this.run;
+    if (!run || !run.policeOn) return;
+    run.heat = Math.min(100, run.heat + amount * (run.mods.heatMult || 1));
+  }
+
+  _updatePolice(dt) {
+    const run = this.run;
+    const bus = this.bus;
+    const P = this.police;
+    if (!run.policeOn) return;
+    const kmh = bus.speed * 3.6;
+    // 速度超過・限界突破で手配度が上がるのは、追われていないときだけ（追われている間は事故や踏切無視で上がる）
+    if (P.state === 'off') {
+      if (kmh > POLICE.speedKmh) this._heat(POLICE.speeding * dt);
+      if (run.boosting) this._heat(POLICE.boost * dt);
+    }
+    if (P.state === 'off' && kmh < 60) run.heat = Math.max(0, run.heat - POLICE.cool * dt);
+    const stars = run.heat >= 90 ? 3 : run.heat >= 60 ? 2 : run.heat >= 30 ? 1 : 0;
+    if (stars > run.stars && P.state === 'chase') this.hud.toast(`手配度 ${'★'.repeat(stars)}！ パトカーが速くなった`, 'bad');
+    run.stars = stars;
+    // 出動（バスの後ろから）
+    if (stars >= 1 && P.state === 'off' && run.serving < 0 && run.policeCd < run.t) {
+      const spot = spotBehind(bus, 70) || spotBehind(bus, 40);
+      if (spot) {
+        P.start(spot.x, spot.z, spot.h, Math.min(14, bus.speed));
+        run.chase = { farT: 0, alleyT: 0, bustT: 0, dist: 70 };
+        this.audio.startLoop('siren');
+        this.hud.big('パトカー出動！', `手配度 ${'★'.repeat(stars)}　追われている間は稼ぎ 2 倍！`, 2, 'bad');
+        this._hint('police');
+        if (run.onboard > 0) this._voice('police', 1, true);
+      }
+    }
+    if (P.state !== 'off') P.update(dt, bus, POLICE.speed[Math.max(1, stars)], this.traffic);
+    const chasing = P.state === 'chase';
+    this.hud.chased(chasing);
+    if (!chasing) {
+      this.audio.setLoopGain('siren', 0);
+      return;
+    }
+    const d = Math.hypot(P.x - bus.x, P.z - bus.z);
+    run.chase.dist = d;
+    this.audio.setLoopGain('siren', 0.45 * (d <= 15 ? 1 : d >= 220 ? 0 : Math.pow(1 - (d - 15) / 205, 1.5)));
+    // 御用：すぐ近くで止まっている（停留所で乗降中も）
+    if (d < POLICE.bustDist && (bus.speed < 3.5 || run.serving >= 0)) run.chase.bustT += dt;
+    else run.chase.bustT = 0;
+    if (run.chase.bustT > POLICE.bustSec) return this._busted(Math.max(1, stars));
+    // 振り切り：十分に離れるか、路地に逃げ込む
+    const inAlley = tileAt(Math.floor(bus.x / TILE), Math.floor(bus.z / TILE)) === T.ALLEY;
+    run.chase.farT = d > POLICE.escapeDist ? run.chase.farT + dt : 0;
+    run.chase.alleyT = inAlley && d > 35 ? run.chase.alleyT + dt : 0;
+    if (run.chase.farT > POLICE.escapeSec || run.chase.alleyT > POLICE.alleySec) this._escaped(Math.max(1, stars), inAlley);
+  }
+
+  _busted(stars) {
+    const run = this.run;
+    const bus = this.bus;
+    this.police.stop();
+    this.audio.setLoopGain('siren', 0);
+    this.audio.play('busted', { volume: 0.9 });
+    run.heat = 0;
+    run.policeCd = run.t + 8;
+    run.busted++;
+    if (run.rampage) {
+      this.hud.big('御用！', '暴れすぎて捕まった…', 1.8, 'bad');
+      return;
+    }
+    const fine = POLICE.bustFine * stars * run.mods.fineMult;
+    run.ledger.chargeEvent('police', fine, 'パトカーに御用', run.t);
+    this.hud.big('御用！', `パトカーに捕まった −¥${fine.toLocaleString()}`, 2, 'bad');
+    this._floatWorld(bus.x, 4, bus.z, `御用！ −¥${fine.toLocaleString()}`, 'fine big');
+    this._highlight('パトカーに御用', 45, 2.5, 0.2, 'police');
+  }
+
+  _escaped(stars, inAlley) {
+    const run = this.run;
+    const bus = this.bus;
+    this.police.stop();
+    this.audio.setLoopGain('siren', 0);
+    this.audio.play('escape', { volume: 0.8 });
+    run.heat = 0;
+    run.policeCd = run.t + 10;
+    run.escapes++;
+    const bonus = POLICE.escapeBonus * stars;
+    if (run.rampage) run.rampage.points += bonus * 2;
+    else run.skill += bonus;
+    this.hud.big('振り切った！', `${inAlley ? '路地でまいた' : 'パトカーを置き去り'}　+¥${bonus.toLocaleString()}`, 2, 'good');
+    this._floatWorld(bus.x, 4, bus.z, `振り切り +¥${bonus.toLocaleString()}`, 'pita');
+    if (stars >= 3) this._unlock('escape3');
+    this._highlight('パトカーを振り切る', 40 + stars * 8, 2, 0.15, 'escape');
+  }
+
+  /** バスがパトカーにぶつかった：速ければパトカーが吹っ飛ぶ（公務執行妨害） */
+  _onPoliceHit(hit) {
+    const run = this.run;
+    const bus = this.bus;
+    const P = this.police;
+    if (!run || this.state !== 'playing' || P.state !== 'chase') return;
+    const toward = -(bus.vx * hit.nx + bus.vz * hit.nz);
+    if (bus.speed < 7 || toward < 4) return;
+    P.knock(bus.vx * 0.8 - hit.nx * 6, bus.vz * 0.8 - hit.nz * 6, 6 + bus.speed * 0.4);
+    this.audio.play('car', { volume: 1 });
+    this.audio.play('glass', { volume: 0.6, delay: 0.03 });
+    this.audio.setLoopGain('siren', 0);
+    this.effects.carCrash(P.x, P.z, bus.vx * 0.4, bus.vz * 0.4);
+    this.cam.shake = Math.max(this.cam.shake, 1);
+    this.cam.punch = 1.2;
+    this.slowmo = 0.6;
+    run.policeCd = run.t + 4;
+    this._heat(POLICE.ram);
+    this._addBoost(BOOST.car);
+    this._unlock('ram');
+    this._highlight('パトカーを吹っ飛ばす', 70, 3.5, 0.3, 'police');
+    if (run.rampage) {
+      run.rampage.points += 6000;
+      this._floatWorld(P.x, 3, P.z, '+6,000 パトカー撃破', 'fare');
+      return;
+    }
+    const fine = POLICE.ramFine * run.mods.fineMult;
+    run.ledger.chargeEvent('police', fine, '公務執行妨害', run.t);
+    this._floatWorld(P.x, 3, P.z, `公務執行妨害 −¥${fine.toLocaleString()}`, 'fine big');
+  }
+
   /** 荒い運転（VIP の機嫌が下がる）・スリル（スリル好きが喜ぶ）。kind ごとの量は SPECIAL */
   _rough(kind, units = 1) {
     const run = this.run;
@@ -483,6 +610,7 @@ export class Game {
     const daily = mode === 'daily' ? dailyChallenge() : null;
     const mods = daily ? daily.mods : defaultMods();
     if (mode === 'rampage' || mode === 'intro') Object.assign(mods, { closures: 0, hurry: 0, rivals: 0, vip: 0, school: 0, thrill: 0 });
+    if (mode === 'intro') mods.police = false;
     const intro = mode === 'intro';
     // このモードで回る停留所（入門コースは一部だけ）
     const course = intro ? INTRO.course.slice() : this.stops.map((s) => s.index);
@@ -562,6 +690,13 @@ export class Game {
       boostPrev: false,
       boostT: 0,
       nearMiss: 0,
+      heat: 0,
+      stars: 0,
+      chase: null,
+      policeOn: mods.police !== false,
+      policeCd: 0,
+      busted: 0,
+      escapes: 0,
       stuckT: 0,
       exhaustT: 0,
       dustT: 0,
@@ -586,6 +721,7 @@ export class Game {
         st.shown = st.base;
       }
     }
+    this.police.stop();
     this.passengers.populate(this.stops, this.run.stops.map((x) => x.base));
     for (const sp of this.run.specials) {
       const colors = { vip: '#151515', school: '#1d2a5c', thrill: '#ff3d9a' };
@@ -763,6 +899,8 @@ export class Game {
     if (!run || run.finished) return;
     run.finished = true;
     this.state = 'result';
+    this.police.stop();
+    this.hud.chased(false);
     this.audio.stopEngine();
     this.audio.stopBgm(0.3);
     this.ghost.setData(null);
@@ -884,6 +1022,7 @@ export class Game {
     if (!run || this.state !== 'playing' || it.noCharge) return;
     this._addBoost(BOOST.prop);
     this._rough('prop');
+    this._heat(POLICE.prop);
     const p = PENALTY[it.kind.cls];
     if (run.rampage) {
       if (run.ledger.charge(it.id, it.kind.cls, p.amount, it.kind.label, run.t)) this._rampageHit(RAMPAGE.points[it.kind.cls] ?? p.amount, it.kind.label, it.x, it.z, it.kind.cls);
@@ -929,6 +1068,7 @@ export class Game {
     if (!run || this.state !== 'playing') return;
     this._addBoost(BOOST.car);
     if (!chain) this._rough('crash');
+    this._heat(chain ? POLICE.chain : POLICE.crash);
     if (chain) {
       run.chainHits = (run.chainHits || 0) + 1;
       this._unlock('chain');
@@ -1111,13 +1251,14 @@ export class Game {
     const rivalOn = run && this.rival.state !== 'off';
     const env = {
       staticHash: this.staticHash,
-      cars: rivalOn ? [...this.traffic.cars, this.rival.proxy] : this.traffic.cars,
+      cars: rivalOn || this.police.proxy.solid ? [...this.traffic.cars, ...(rivalOn ? [this.rival.proxy] : []), ...(this.police.proxy.solid ? [this.police.proxy] : [])] : this.traffic.cars,
       props: this.props,
       boxes: trainBoxes,
       t: run ? run.t : 0,
       onCarHit: (car, bus, hit) => {
         if (!playing) return;
         if (car.isRival) this._onRivalBump(hit);
+        else if (car.isPolice) this._onPoliceHit(hit);
         else this.traffic.handleBusHit(car, bus, hit, run.t);
       },
       onBoxHit: (b) => playing && this._onTrainHit(b),
@@ -1131,6 +1272,7 @@ export class Game {
       const ev = this.rival.step(dt, { staticHash: this.staticHash, cars: this.traffic.cars, boxes: trainBoxes, t: run.t, onCarHit: () => {} }, this.props);
       if (ev === 'arrived') this._onRivalArrive();
     }
+    if (run && playing) this._updatePolice(dt);
 
     if (this.state === 'countdown') {
       run.countdown -= dt;
@@ -1232,6 +1374,7 @@ export class Game {
       } else {
         const amt = RULES.crossingPenalty * run.mods.fineMult;
         run.ledger.chargeEvent('crossing', amt, '踏切無視', run.t);
+        this._heat(POLICE.crossing);
         run.crossingFines++;
         this.hud.toast(`踏切無視！ 遮断機を突破 −¥${amt.toLocaleString()}`, 'bad');
         this._floatWorld(bus.x, 3, bus.z, `−¥${amt.toLocaleString()} 踏切無視`, 'fine big');
@@ -1526,7 +1669,7 @@ export class Game {
     res.bonus = bonus;
     // 巻きボーナス：この区間を想定より速く走った（停留所を飛ばして終点に来たときはなし）
     const saved = (st.legPlan || 0) - (run.t - run.depT);
-    const maki = run.stops.some((x) => x.status === 'skipped') ? 0 : makiBonus(saved, run.mods.makiMult || 1);
+    const maki = run.stops.some((x) => x.status === 'skipped') ? 0 : makiBonus(saved, (run.mods.makiMult || 1) * (this.police.state === 'chase' ? 2 : 1));
     st.saved = saved;
     if (maki > 0) {
       run.maki += maki;
@@ -1671,7 +1814,8 @@ export class Game {
     if (!st || st.boarded >= st.result.board) return;
     st.boarded++;
     run.onboard++;
-    run.fare += RULES.farePerPassenger;
+    const x2 = this.police.state === 'chase' ? 2 : 1; // パトカーに追われている間は稼ぎ 2 倍
+    run.fare += RULES.farePerPassenger * x2;
     this.bus.load = run.onboard / RULES.capacity;
     this.bus.setOnboard(run.onboard, RULES.capacity);
     if (run.onboard >= 45) this._unlock('full');
@@ -1741,7 +1885,7 @@ export class Game {
       run.rampage.points += pts;
       this._floatWorld(bus.x, 4, bus.z, `ドリフト ${sec.toFixed(1)}秒 +${pts.toLocaleString()}`, 'fare');
     } else {
-      const bonus = Math.min(DRIFT.max, Math.round((sec * DRIFT.perSec) / 10) * 10);
+      const bonus = Math.min(DRIFT.max, Math.round((sec * DRIFT.perSec) / 10) * 10) * (this.police.state === 'chase' ? 2 : 1);
       run.driftBonus += bonus;
       run.skill += bonus;
       this._floatWorld(bus.x, 4, bus.z, `ドリフト ${sec.toFixed(1)}秒 +¥${bonus.toLocaleString()}`, 'pita');
@@ -1813,6 +1957,7 @@ export class Game {
         run.nearMiss++;
         this._addBoost(BOOST.nearMiss);
         this._rough('near');
+        this._heat(POLICE.nearMiss);
         this._floatWorld(car.x, 2.5, car.z, 'ニアミス！', 'fare');
         if (run.onboard > 0) this._voice('near', 0.6);
       }
@@ -2002,6 +2147,7 @@ export class Game {
       visible: this.ui.minimapVisible(),
       closures: run.closures.map((c) => c.seg),
       rival: this.rival.state === 'race' ? { x: this.rival.x, z: this.rival.z } : null,
+      police: this.police.state === 'chase' ? { x: this.police.x, z: this.police.z } : null,
       hurryTo: run.hurry.filter((h) => h.state === 'riding').map((h) => h.to),
     });
   }
@@ -2021,6 +2167,11 @@ export class Game {
       } else if (h.state === 'waiting' && h.from === run.next) {
         out.push({ cls: 'hurry', text: `🏃 ${this.stops[h.from].name}に急ぎの客（チップ ¥${(RULES.hurryTip * run.mods.tipMult).toLocaleString()}）` });
       }
+    }
+    if (this.police.state === 'chase' && run.chase) {
+      out.push({ cls: 'police', text: `🚨 追跡中 ${'★'.repeat(Math.max(1, run.stars))}　稼ぎ2倍！ 距離 ${Math.round(run.chase.dist)}m（路地でまける）` });
+    } else if (run.heat >= 10) {
+      out.push({ cls: 'police dim', text: `👮 手配度 ${Math.round(run.heat)}（30 でパトカー出動）` });
     }
     for (const sp of run.specials) {
       const to = this.stops[sp.to].name;

@@ -52,7 +52,7 @@ export class Minimap {
     }
   }
 
-  draw({ bus, next, stopStates, cars, time, visible, route, closures = [], rival = null, hurryTo = [] }) {
+  draw({ bus, next, stopStates, cars, time, visible, route, closures = [], rival = null, police = null, hurryTo = [] }) {
     if (!visible) return;
     const cv = this.canvas;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -158,6 +158,16 @@ export class Minimap {
       g.lineWidth = 1.5;
       g.beginPath();
       g.arc(rival.x, rival.z, 4.5, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+    // パトカー（赤と青に点滅）
+    if (police) {
+      g.fillStyle = Math.floor(time * 5) % 2 ? '#ff2a2a' : '#2a6bff';
+      g.strokeStyle = '#fff';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(police.x, police.z, 5, 0, Math.PI * 2);
       g.fill();
       g.stroke();
     }

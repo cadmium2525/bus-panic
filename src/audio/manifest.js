@@ -69,7 +69,9 @@ export const AUDIO = {
     "train_horn": "audio/sfx_train_horn.mp3",
     "train_crash": "audio/sfx_train_crash.mp3",
     "boost": "audio/sfx_boost.mp3",
-    "boost_ready": "audio/sfx_boost_ready.mp3"
+    "boost_ready": "audio/sfx_boost_ready.mp3",
+    "busted": "audio/sfx_busted.mp3",
+    "escape": "audio/sfx_escape.mp3"
   },
   "loops": {
     "engine": {
@@ -87,6 +89,10 @@ export const AUDIO = {
     "train": {
       "file": "audio/loop_train.wav",
       "loop": 1.6
+    },
+    "siren": {
+      "file": "audio/loop_siren.wav",
+      "loop": 2
     }
   }
 };

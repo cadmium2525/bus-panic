@@ -84,6 +84,13 @@ export class Hud {
     this.speedLevel = 0;
     this.lines = Array.from({ length: 46 }, () => ({ a: Math.random() * Math.PI * 2, r: Math.random(), l: 0.1 + Math.random() * 0.2, w: 1 + Math.random() * 2 }));
   }
+  /** パトカーに追われている間、画面のふちが赤と青に光る */
+  chased(on) {
+    if (this._last.chased === on) return;
+    this._last.chased = on;
+    this.el.root.classList.toggle('chased', on);
+  }
+
   /** 限界突破ゲージ（level 0〜1、on: 使用中、ready: 使える） */
   boost(level, on, ready) {
     const k = Math.round(level * 100);

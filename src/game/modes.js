@@ -26,6 +26,8 @@ export function defaultMods() {
     vip: 1, // VIP
     school: 1, // 修学旅行の団体
     thrill: 1, // スリル好き
+    police: true, // パトカーが追ってくる
+    heatMult: 1, // 手配度の上がりやすさ
     closures: 1, // 工事の通行止めの数
     rivals: 2, // ライバルバスが現れる回数
     trainPeriod: 34, // 電車の間隔（秒）
@@ -49,6 +51,7 @@ export const DAILY_MODS = [
   { id: 'pita3', icon: '🎯', name: 'ピタ止め祭り', desc: 'ピタ止めボーナスが 3 倍', apply: (m) => (m.pitaMult = 3) },
   { id: 'vip', icon: '🎩', name: 'VIP 送迎デー', desc: 'VIP が 3 人、チップ 1.5 倍', apply: (m) => { m.vip = 3; m.tipMult = 1.5; } },
   { id: 'thrill', icon: '🎢', name: '絶叫バス', desc: 'スリル好きが 3 人乗ってくる', apply: (m) => (m.thrill = 3) },
+  { id: 'police24', icon: '🚨', name: '警察24時', desc: '手配度が 2 倍の速さで上がる（追われている間は稼ぎ 2 倍）', apply: (m) => (m.heatMult = 2) },
   { id: 'maki2', icon: '⏩', name: '巻き2倍デー', desc: '区間を速く走った巻きボーナスが 2 倍', apply: (m) => (m.makiMult = 2) },
 ];
 

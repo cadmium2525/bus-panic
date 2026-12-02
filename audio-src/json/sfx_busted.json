@@ -1,0 +1,26 @@
+{
+ "preset": "jajan",
+ "pitch": -3,
+ "fx": [
+  {
+   "type": "eq",
+   "bands": [
+    {
+     "type": "hp",
+     "freq": 180,
+     "slope": 24
+    }
+   ]
+  },
+  {
+   "type": "eq",
+   "bands": [
+    {
+     "type": "lowshelf",
+     "freq": 160,
+     "gain": -4
+    }
+   ]
+  }
+ ]
+}

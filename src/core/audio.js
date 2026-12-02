@@ -187,7 +187,7 @@ export class Audio {
     this._ducked = on ? 0.35 : 1;
     if (this.bgmBus) this.bgmBus.gain.setTargetAtTime(this.bgmVolume * this._ducked, this.ctx.currentTime, 0.15);
     if (on) {
-      for (const k of ['engine', 'skid', 'crossing', 'train']) this.setLoopGain(k, 0);
+      for (const k of ['engine', 'skid', 'crossing', 'train', 'siren']) this.setLoopGain(k, 0);
     }
   }
 
@@ -353,7 +353,7 @@ export class Audio {
     this.setLoopGain('skid', Math.min(0.5, skid * 0.5), 0.9 + Math.min(0.3, speed / 60));
   }
   stopEngine() {
-    for (const k of ['engine', 'skid', 'crossing', 'train']) this.stopLoop(k);
+    for (const k of ['engine', 'skid', 'crossing', 'train', 'siren']) this.stopLoop(k);
   }
 
   // ---------------- 車内アナウンス（音声合成・任意） ----------------

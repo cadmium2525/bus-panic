@@ -126,6 +126,8 @@ export const SFX = {
   combo: { preset: 'pirorin', fx: [HP(250)] }, // 定時コンボ・ライバルに勝った
   boost: { preset: 'whooshheavy', length: 1.0, tone: 0.5, fx: [HP(220), SHELF(-6, 260)] }, // 限界突破ブースト（点火）
   boost_ready: { preset: 'powerup', length: 0.7, fx: [HP(260)] }, // 限界突破ゲージが溜まった
+  busted: { preset: 'jajan', pitch: -3, fx: [HP(180), SHELF(-4)] }, // パトカーに御用
+  escape: { preset: 'levelup', fx: [HP(220)] }, // パトカーを振り切った
   tip: { preset: 'chiin', fx: [HP(220)] }, // チップ（レジのチーン）
   rival: { preset: 'deden', fx: [HP(200), SHELF(-5, 250)] }, // ライバル出現
   train_horn: {
@@ -157,6 +159,20 @@ const bellHit = (at, freq, gain) => [
 
 /** 繰り返し再生するループ音（WAV で書き出し、継ぎ目はクロスフェードで処理） */
 export const LOOPS = {
+  siren: {
+    // パトカーのサイレン（ウ〜〜〜、と上がって下がる。2 秒で 1 周）
+    loopSec: 2.0,
+    def: {
+      length: 2.0,
+      normalize: -5,
+      layers: [
+        { src: 'square', len: 2.0, freq: [[0, 620], [1.45, 1180, 'out'], [2.0, 620, 'in']], lp: 3200, amp: [[0, 1], [2.0, 1]], gain: -10 },
+        { src: 'sine', len: 2.0, freq: [[0, 620], [1.45, 1180, 'out'], [2.0, 620, 'in']], amp: [[0, 1], [2.0, 1]], gain: -4 },
+      ],
+      fx: [HP(450)],
+      fadeOut: 0,
+    },
+  },
   crossing: {
     // カン、カン、カン…（1 秒に 2 打。少し音程の違う 2 つの鐘を交互に）
     loopSec: 1.0,
