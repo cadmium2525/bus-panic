@@ -393,7 +393,8 @@ export class Screens {
 
   showResult(r) {
     this.lastResult = r;
-    this.vsReady(false);
+    // 挑戦状の URL は結果画面より先にできていることもある
+    this.vsReady(!!(this.game && this.game.lastVsCode));
     const vsEl = $('res-vs');
     if (r.vs) {
       vsEl.classList.remove('hidden');
@@ -444,9 +445,10 @@ export class Screens {
     if (rampage) title = '暴走モード 終了';
     else if (r.mode === 'intro') title = `入門コース｜${r.reason === 'clear' ? '終点到着！' : '時間切れ…'}`;
     else if (r.daily) title = `日替わり ${r.daily.key.slice(5).replace('-', '/')}｜${title}`;
+    else if (r.route && r.route !== 'main') title = `${r.routeName}｜${title}`;
     $('res-title').textContent = title;
     $('res-total').previousElementSibling.textContent = rampage ? '破壊点' : '総合スコア';
-    $('btn-retry').textContent = rampage ? 'もう一度暴れる' : r.daily ? '日替わりにもう一度挑む' : r.mode === 'intro' ? '入門コースをもう一度' : 'もう一度運行する';
+    $('btn-retry').textContent = rampage ? 'もう一度暴れる' : r.vs ? `${r.vs.name} にもう一度挑む` : r.daily ? '日替わりにもう一度挑む' : r.mode === 'intro' ? '入門コースをもう一度' : 'もう一度運行する';
     $('res-comment').textContent = r.comment;
     totalEl.textContent = '0';
     const bestEl = $('res-best');

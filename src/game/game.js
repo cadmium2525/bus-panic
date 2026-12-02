@@ -108,11 +108,13 @@ export class Game {
     this.mountain = buildMountain(this.scene, { decorDensity: this.q.decorDensity, stops: this.stops });
     // 天気と時間帯（晴れ・雨・夕方・夜）
     this.atmo = new Atmosphere({ scene: this.scene, renderer: this.renderer, hemi: this.hemi, sun: this.sun, sky: this.sky, city: this.city });
+    this.atmo.addNeon(this.stops);
     this.staticHash = new SpatialHash(16);
     for (const c of this.city.colliders.circles) this.staticHash.insertAABB(c, c.x - c.r, c.z - c.r, c.x + c.r, c.z + c.r);
 
     this._makeProps();
     this.effects = new Effects(this.scene, { lowQuality: this.qualityKey === 'low' });
+    this.effects.ground = groundAt;
     this.ghost = new GhostBus(this.scene);
     this.hints = new Hints();
     this.timeScale = 1;
@@ -385,7 +387,9 @@ export class Game {
 
   // ---------------- 状態遷移 ----------------
   _resetWorld() {
-    if (this.atmo && this.atmo.id !== 'day') this.atmo.set('day', this.q.fogFar);
+    // タイトル画面の空は路線に合わせる（繁華街線は夜）
+    const titleSky = ROUTE.id === 'night' ? 'night' : 'day';
+    if (this.atmo && this.atmo.id !== titleSky) this.atmo.set(titleSky, this.q.fogFar);
     this.bus.reset(START.x, START.z, START.heading);
     this.traffic.spawnAll({ x: START.x, z: START.z, r: 60 });
     this.passengers.populate(this.stops);
@@ -1089,6 +1093,8 @@ export class Game {
     if (result.isBest && !this.autopilot && run.mode === 'normal' && !run.vs) run.recorder.save(result.total, ROUTE.id);
     if (run.rampage && run.rampage.points >= 100000) this._unlock('rampage', false);
     if (run.mode === 'daily' && reason === 'clear') this._unlock('daily', false);
+    if (run.mode === 'normal' && reason === 'clear' && ROUTE.id === 'night') this._unlock('nightline', false);
+    if (run.mode === 'normal' && reason === 'clear' && ROUTE.id === 'touge') this._unlock('touge', false);
     // 実績
     for (const id of achievementsForResult(result)) this._unlock(id, false);
     result.unlocked = run.unlocked.map(achievementById).filter(Boolean);
@@ -1557,8 +1563,9 @@ export class Game {
         if (run.rnd() < (run.mods.bridge ?? 0.7)) {
           db.raise();
           // 運行調整：待っても遅れにならないよう、ここから先の時刻表を後ろへずらす（飛べばそのぶん巻ける）
-          const eta = along / RULES.scheduleSpeed;
-          const shift = Math.max(0, Math.min(20, Math.round(db.closeSec + 3.5 - eta)));
+          // 曲がり角や減速を入れて 10m/s ほどで橋まで来ると見積もる（自動運転の実測に合わせた）
+          const eta = along / 10;
+          const shift = Math.max(0, Math.min(20, Math.round(db.closeSec + 2 - eta)));
           if (shift > 0) {
             const k0 = run.course.indexOf(run.next);
             for (let k = Math.max(0, k0); k < run.course.length; k++) this.stops[run.course[k]].scheduled += shift;
@@ -2194,7 +2201,7 @@ export class Game {
   _updateDrivingFx(dt, input, skidding) {
     const run = this.run;
     const bus = this.bus;
-    this.effects.skid.add(bus.rearWheels(), bus.h, skidding);
+    this.effects.skid.add(bus.rearWheels(), bus.h, skidding && !bus.airborne);
     run.dustT -= dt;
     if (bus._onCurb() && bus.speed > 4 && run.dustT <= 0) {
       run.dustT = 0.12;
@@ -2215,7 +2222,7 @@ export class Game {
       run.smokeDT -= dt;
       if (run.smokeDT <= 0) {
         run.smokeDT = 0.035;
-        for (const w of bus.rearWheels()) this.effects.puffs_(w.x, 0.3, w.z, 1, ['#f4f4f4', '#dedede', '#ffffff'], { spread: 0.3, rise: 0.9, size: [0.45, 0.8], grow: 2.6, life: [0.7, 1.2], drag: 1.5 });
+        for (const w of bus.rearWheels()) this.effects.puffs_(w.x, w.y + 0.3, w.z, 1, ['#f4f4f4', '#dedede', '#ffffff'], { spread: 0.3, rise: 0.9, size: [0.45, 0.8], grow: 2.6, life: [0.7, 1.2], drag: 1.5 });
       }
       if (run.onboard > 0 && run.driftCur > 0.7) this._voice('drift', 0.6);
     } else if (run.driftCur > 0) {

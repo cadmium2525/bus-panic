@@ -139,6 +139,56 @@ export class Atmosphere {
     this.scene.add(this.beam);
   }
 
+  /** 夜の停留所まわりのネオン看板（夜だけ光る。山の停留所にはつけない） */
+  addNeon(stops) {
+    if (this.neon) return;
+    const colors = ['#ff3d9a', '#3df2ff', '#ffe23d', '#7dff6a', '#ff7a2e', '#b06bff'];
+    const pos = [], col = [], idx = [];
+    const gp = [], gc = [];
+    let seed = 99;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const c = new THREE.Color();
+    const box = (x0, y0, z0, x1, y1, z1, color) => {
+      const b = pos.length / 3;
+      const v = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
+      for (const p of v) {
+        pos.push(...p);
+        col.push(color.r, color.g, color.b);
+      }
+      for (const f of [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7]]) idx.push(b + f[0], b + f[1], b + f[2], b + f[0], b + f[2], b + f[3]);
+    };
+    for (const s of stops) {
+      if (s.terminal || s.pole.x > 470) continue;
+      const cx = s.curbDir.x, cz = s.curbDir.z, ax = s.along.x, az = s.along.z;
+      for (let k = -2; k <= 2; k++) {
+        if (rnd() < 0.25) continue;
+        c.set(colors[Math.floor(rnd() * colors.length)]);
+        const bx = s.pole.x + cx * 2.4 + ax * (k * 4.2 + (rnd() - 0.5)), bz = s.pole.z + cz * 2.4 + az * (k * 4.2 + (rnd() - 0.5));
+        const h = 2.2 + rnd() * 2.6, y0 = 3.6 + rnd() * 2;
+        // 壁から道へ突き出した縦長の看板
+        const hw = 0.12, out = 1.0;
+        const xa = Math.min(bx, bx - cx * out) - Math.abs(az) * hw, xb = Math.max(bx, bx - cx * out) + Math.abs(az) * hw;
+        const za = Math.min(bz, bz - cz * out) - Math.abs(ax) * hw, zb = Math.max(bz, bz - cz * out) + Math.abs(ax) * hw;
+        box(xa, y0, za, xb, y0 + h, zb, c);
+        for (let t = 0.2; t < 1; t += 0.3) {
+          gp.push(bx - cx * out * 0.5, y0 + h * t, bz - cz * out * 0.5);
+          gc.push(c.r, c.g, c.b);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
+    this.neon = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: true }));
+    const pg = new THREE.BufferGeometry();
+    pg.setAttribute('position', new THREE.Float32BufferAttribute(gp, 3));
+    pg.setAttribute('color', new THREE.Float32BufferAttribute(gc, 3));
+    this.neonGlow = new THREE.Points(pg, new THREE.PointsMaterial({ map: glowTexture(), size: 3.2, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+    this.neon.visible = this.neonGlow.visible = this.k.night > 0.6;
+    this.scene.add(this.neon, this.neonGlow);
+  }
+
   get rainy() {
     return !!(WEATHERS[this.id] && WEATHERS[this.id].rain);
   }
@@ -183,6 +233,7 @@ export class Atmosphere {
     this.lampMat.opacity = this.k.night;
     this.poolMat.opacity = 0.32 * this.k.night;
     this.rain.visible = w.rain;
+    if (this.neon) this.neon.visible = this.neonGlow.visible = this.k.night > 0.6;
     this.carLights.visible = this.k.night > 0.3;
     this.head.intensity = this.k.night > 0.3 ? 140 * this.k.night : 0;
     this.beam.visible = this.k.night > 0.3;

@@ -35,6 +35,8 @@ export const ACHIEVEMENTS = [
   { id: 'jump', icon: '🛫', name: 'バスは空を飛ぶ', desc: 'ジャンプ台から 30m 以上飛ぶ' },
   { id: 'bridge', icon: '🌉', name: '跳ね橋ジャンプ', desc: '上がった跳ね橋を飛び越える' },
   { id: 'vswin', icon: '⚔️', name: '返り討ち', desc: 'ゴースト対戦の挑戦状を受けて勝つ' },
+  { id: 'nightline', icon: '🌃', name: '終電に間に合え', desc: '深夜の繁華街線で終点の限界駅にたどり着く' },
+  { id: 'touge', icon: '⛰️', name: '峠の走り屋', desc: '峠線で終点の限界駅にたどり着く' },
 ];
 
 function read() {

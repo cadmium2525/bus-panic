@@ -74,6 +74,7 @@ export function resultImage(r, shot = null) {
   let sub = r.reason === 'clear' ? (r.allStopsBonus ? '全停留所制覇！ 終点到着' : '終点到着') : '時間切れ… 途中終了';
   if (r.mode === 'rampage') sub = '🦖 暴走モード';
   else if (r.mode === 'intro') sub = `🔰 入門コース｜${sub}`;
+  else if (r.route && r.route !== 'main' && !r.daily) sub = `${r.route === 'night' ? '🌃' : '⛰️'} ${r.routeName}｜${sub}`;
   else if (r.daily) sub = `📅 日替わり ${r.daily.key.slice(5).replace('-', '/')}（${r.daily.picks.map((p) => p.name).join('＋')}）｜${sub}`;
   g.fillText(sub, 62, 200);
 

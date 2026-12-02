@@ -202,18 +202,24 @@ export class Effects {
     }
   }
 
+  /** 地面の高さ（峠・ジャンプ台の上でも地面から煙や土煙が出るように） */
+  _gy(x, z) {
+    return this.ground ? Math.max(0, this.ground(x, z)) : 0;
+  }
+
   carCrash(x, z, vx, vz) {
-    this.sparks_(x, 0.6, z, 34, { vx, vz, speed: 11 });
-    this.chips_(x, 0.8, z, 16, ['#c9e3f5', '#ffffff', '#9aa3ad', '#222222', '#ffcc33'], { vx, vz, speed: 7, up: 7 });
-    this.puffs_(x, 0.5, z, 10, ['#d9d4cc', '#bdb6aa', '#e8e3da'], { spread: 1.2, rise: 2, size: [0.6, 1.1], grow: 2.2, life: [0.8, 1.4] });
+    const g = this._gy(x, z);
+    this.sparks_(x, 0.6 + g, z, 34, { vx, vz, speed: 11 });
+    this.chips_(x, 0.8 + g, z, 16, ['#c9e3f5', '#ffffff', '#9aa3ad', '#222222', '#ffcc33'], { vx, vz, speed: 7, up: 7 });
+    this.puffs_(x, 0.5 + g, z, 10, ['#d9d4cc', '#bdb6aa', '#e8e3da'], { spread: 1.2, rise: 2, size: [0.6, 1.1], grow: 2.2, life: [0.8, 1.4] });
   }
 
   wreckSmoke(x, z) {
-    this.puffs_(x, 1, z, 1, ['#55555a', '#6a6a70', '#44444a'], { spread: 0.4, rise: 2.2, size: [0.4, 0.7], grow: 3, life: [1.4, 2.2], drag: 0.5 });
+    this.puffs_(x, 1 + this._gy(x, z), z, 1, ['#55555a', '#6a6a70', '#44444a'], { spread: 0.4, rise: 2.2, size: [0.4, 0.7], grow: 3, life: [1.4, 2.2], drag: 0.5 });
   }
 
   dust(x, z, n = 2, colors = ['#b9ad97', '#cfc4ad', '#a89c86']) {
-    this.puffs_(x, 0.1, z, n, colors, { spread: 0.5, rise: 0.8, size: [0.16, 0.3], grow: 2.2, life: [0.45, 0.8] });
+    this.puffs_(x, 0.1 + this._gy(x, z), z, n, colors, { spread: 0.5, rise: 0.8, size: [0.16, 0.3], grow: 2.2, life: [0.45, 0.8] });
   }
 
   exhaust(x, y, z, vx, vz) {

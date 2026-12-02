@@ -74,7 +74,7 @@ export const ROUTES = {
     stops: NIGHT_STOPS,
     start: { c: 13, r: 4, x: 13 * TILE + 4, z: 4.5 * TILE, heading: -Math.PI / 2 },
     weather: ['night', 'night', 'night', 'nightrain'],
-    rankScale: 0.62,
+    rankScale: 0.72,
   },
   touge: {
     id: 'touge',
@@ -86,7 +86,7 @@ export const ROUTES = {
     // 稲荷神社の手前（東行き車線）から東向きに出発
     start: { c: 41, r: 3, x: 41 * TILE + 4, z: 3.5 * TILE, heading: Math.PI / 2 },
     weather: ['day', 'day', 'dusk', 'rain'],
-    rankScale: 0.62,
+    rankScale: 0.72,
   },
 };
 

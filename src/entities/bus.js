@@ -279,7 +279,12 @@ export class Bus {
     const fx = Math.sin(this.h), fz = Math.cos(this.h);
     const rx = -fz, rz = fx;
     const a = -BUS.wheelBase / 2 + 0.2, w = BUS.width / 2 - 0.18;
-    return [-1, 1].map((sd) => ({ x: this.x + fx * a + rx * w * sd, z: this.z + fz * a + rz * w * sd, y: this.lift + this.gy }));
+    return [-1, 1].map((sd) => {
+      const x = this.x + fx * a + rx * w * sd, z = this.z + fz * a + rz * w * sd;
+      // 坂の上ではタイヤの真下の地面の高さ
+      const g = this.groundFn && this.gy !== 0 ? Math.max(this.gy - 2, this.groundFn(x, z)) : this.gy;
+      return { x, z, y: this.lift + g };
+    });
   }
   /** 排気管の位置（車体後部の左下） */
   exhaustPos() {
