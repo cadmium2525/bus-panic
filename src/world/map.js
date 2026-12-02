@@ -2,7 +2,8 @@
 // 座標系: col → x = col * TILE、row → z = row * TILE。ミニマップでは z が下方向（北が上）。
 
 export const TILE = 8; // 1タイル = 8m（幹線道路 = 2タイル、路地 = 1タイル）
-export const N = 60; // 60 x 60 タイル = 480m 四方
+export const N = 80; // 地図全体 80 x 80 タイル（街は 60 x 60 = 480m 四方、東の 60〜79 列は峠の山）
+export const CITY_N = 60; // 街の範囲（これより東・南は街の外）
 export const SIDEWALK = 2.5; // 幹線道路沿いの歩道幅 (m)
 
 export const T = {
@@ -68,9 +69,28 @@ export const RAIL = { rows: [50, 51], tracks: [407.2, 411.4], z0: 401, z1: 415 }
 
 export const PLAZAS = [[41, 43, 51, 46]]; // 限界駅 バスロータリー
 
+// 峠道（街の東の山）：稲荷神社の先で東西の道 r1 を東へ延ばし、つづら折りで上って下り、r3 で街へ戻る。
+// [c0, r0, c1, r1]（2 タイル幅）。東西の区間は北側が東行き・南側が西行き、南北の区間は西側が北行き・東側が南行き
+export const MOUNTAIN_ROADS = [
+  [56, 3, 77, 4], // E1：r1 の延長（東へ）
+  [76, 3, 77, 10], // S1
+  [60, 9, 77, 10], // W1（西へ）
+  [60, 9, 61, 16], // S2
+  [60, 15, 77, 16], // E2（峠）
+  [76, 15, 77, 22], // S3
+  [60, 21, 77, 22], // W2（西へ）
+  [60, 21, 61, 28], // S4
+  [56, 27, 61, 28], // W3：r3 の延長（街へ）
+];
+export const MOUNTAIN_H_ROWS = [[3, 4], [9, 10], [15, 16], [21, 22], [27, 28]];
+export const MOUNTAIN_V_COLS = [[60, 61], [76, 77]];
+export const MOUNTAIN_X0 = CITY_N * TILE; // 山はここから東（x = 480m）
+
 function buildGrid() {
   const grid = new Uint8Array(N * N).fill(T.SOLID);
-  const zone = new Array(N * N).fill('office');
+  // 街の外は 'none'（建物を建てない）
+  const zone = new Array(N * N).fill('none');
+  for (let r = 0; r < CITY_N; r++) for (let c = 0; c < CITY_N; c++) zone[r * N + c] = 'office';
   const set = (c, r, t) => {
     if (c >= 0 && r >= 0 && c < N && r < N) grid[r * N + c] = t;
   };
@@ -82,9 +102,9 @@ function buildGrid() {
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) zone[r * N + c] = z;
   }
 
-  // 川・土手
-  fill(0, RIVER_ROWS[0], N - 1, RIVER_ROWS[1], T.WATER);
-  fill(0, BANK_ROW, N - 1, BANK_ROW, T.BANK);
+  // 川・土手（街の中だけ。東は山から流れてくる）
+  fill(0, RIVER_ROWS[0], CITY_N - 1, RIVER_ROWS[1], T.WATER);
+  fill(0, BANK_ROW, CITY_N - 1, BANK_ROW, T.BANK);
 
   // 東西の幹線
   for (const rows of Object.values(H_ROADS)) fill(3, rows[0], 55, rows[1], T.ROAD);
@@ -106,6 +126,8 @@ function buildGrid() {
     fill(c0, r0, c1, r1, T.ALLEY);
   }
   for (const [c0, r0, c1, r1] of PLAZAS) fill(c0, r0, c1, r1, T.PLAZA);
+  // 峠道
+  for (const [c0, r0, c1, r1] of MOUNTAIN_ROADS) fill(c0, r0, c1, r1, T.ROAD);
 
   return { grid, zone };
 }
@@ -181,6 +203,10 @@ const H_LANE = new Int8Array(N).fill(-1); // 行 → 0: 北側（東行き） / 
 const V_LANE = new Int8Array(N).fill(-1); // 列 → 0: 西側（北行き） / 1: 東側（南行き）
 for (const [a, b] of Object.values(H_ROADS)) { H_LANE[a] = 0; H_LANE[b] = 1; }
 for (const [a, b] of Object.values(V_ROADS)) { V_LANE[a] = 0; V_LANE[b] = 1; }
+// 峠道の車線（東西の行は、街の中の同じ行の路地などに影響しないよう街の外だけで使う）
+const MH_LANE = new Int8Array(N).fill(-1);
+for (const [a, b] of MOUNTAIN_H_ROWS) { MH_LANE[a] = 0; MH_LANE[b] = 1; }
+for (const [a, b] of MOUNTAIN_V_COLS) { V_LANE[a] = 0; V_LANE[b] = 1; }
 const isLaneRoad = (t) => t === T.ROAD || t === T.BRIDGE;
 
 /**
@@ -190,7 +216,7 @@ const isLaneRoad = (t) => t === T.ROAD || t === T.BRIDGE;
 export function laneCheck(c, r, dc, dr) {
   if (!isLaneRoad(tileAt(c, r))) return 'free';
   if (dr === 0) {
-    const l = H_LANE[r];
+    const l = c >= CITY_N - 4 ? Math.max(H_LANE[r], MH_LANE[r]) : H_LANE[r];
     if (l < 0) return 'cross';
     return (dc > 0 ? l === 0 : l === 1) ? 'ok' : 'wrong';
   }

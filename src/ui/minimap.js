@@ -1,5 +1,5 @@
 // 折り畳み可能なミニマップ（進行方向が上）
-import { N, TILE, T, tileAt, RAIL } from '../world/map.js';
+import { N, TILE, T, tileAt, RAIL, CITY_N } from '../world/map.js';
 
 const SCALE = 2; // px / m（オフスクリーン）
 
@@ -30,7 +30,14 @@ export class Minimap {
     for (let r = 0; r < N; r++) {
       for (let c = 0; c < N; c++) {
         const t = tileAt(c, r);
-        if (t === T.SOLID) continue;
+        if (t === T.SOLID) {
+          // 街の外（東の山）は緑
+          if (c >= CITY_N && r < 30) {
+            g.fillStyle = (c + r) % 3 ? '#86a96c' : '#7b9f62';
+            g.fillRect(c * s, r * s, s + 0.5, s + 0.5);
+          }
+          continue;
+        }
         g.fillStyle = colors[t];
         g.fillRect(c * s, r * s, s + 0.5, s + 0.5);
       }

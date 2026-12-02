@@ -491,7 +491,8 @@ export class Traffic {
     for (const car of this.cars) {
       const x = car.px + (car.x - car.px) * alpha;
       const z = car.pz + (car.z - car.pz) * alpha;
-      d.position.set(x, car.y, z);
+      // 走っている車は跳ね橋の上なら橋桁の高さ（下がりきる前に渡っていた車）
+      d.position.set(x, car.state === 'drive' && this.ground ? Math.max(0, this.ground(x, z)) : car.y, z);
       if (car.state === 'drive') {
         let dh = car.h - car.ph;
         if (dh > Math.PI) dh -= Math.PI * 2;

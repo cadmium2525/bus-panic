@@ -31,6 +31,9 @@ export function defaultMods() {
     closures: 1, // 工事の通行止めの数
     rivals: 2, // ライバルバスが現れる回数
     trainPeriod: 34, // 電車の間隔（秒）
+    bridge: 0.7, // 順路のバスが近づいたときに跳ね橋が上がる確率
+    jumpMult: 1, // ジャンプのボーナスの倍率
+    weather: null, // 天気（null ならくじ）
     brakeMult: 1,
     speedMult: 1,
     accelMult: 1,
@@ -52,6 +55,9 @@ export const DAILY_MODS = [
   { id: 'vip', icon: '🎩', name: 'VIP 送迎デー', desc: 'VIP が 3 人、チップ 1.5 倍', apply: (m) => { m.vip = 3; m.tipMult = 1.5; } },
   { id: 'thrill', icon: '🎢', name: '絶叫バス', desc: 'スリル好きが 3 人乗ってくる', apply: (m) => (m.thrill = 3) },
   { id: 'police24', icon: '🚨', name: '警察24時', desc: '手配度が 2 倍の速さで上がる（追われている間は稼ぎ 2 倍）', apply: (m) => (m.heatMult = 2) },
+  { id: 'rain', icon: '☔', name: '大雨', desc: '一日じゅう雨。路面が滑る（ドリフトは長く続く）', apply: (m) => (m.weather = 'rain') },
+  { id: 'night', icon: '🌙', name: '深夜運行', desc: '夜の街を走る。ライトの先をよく見て', apply: (m) => (m.weather = 'night') },
+  { id: 'bridge', icon: '🌉', name: '跳ね橋まつり', desc: '跳ね橋がかならず上がる。ジャンプのボーナス 2 倍', apply: (m) => { m.bridge = 1; m.jumpMult = 2; } },
   { id: 'maki2', icon: '⏩', name: '巻き2倍デー', desc: '区間を速く走った巻きボーナスが 2 倍', apply: (m) => (m.makiMult = 2) },
 ];
 

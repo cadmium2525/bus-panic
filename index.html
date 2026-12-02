@@ -109,9 +109,15 @@
         <h1 class="logo"><span>限界</span>バス運行！</h1>
         <p class="tagline">〜遅延上等、罰金覚悟の路線バス〜</p>
         <p class="concept">急げば儲かる、暴れれば赤字。</p>
+        <div class="vs-card hidden" id="vs-card">
+          <div class="vs-head">⚔️ ゴースト対戦の挑戦状が届いています</div>
+          <div class="vs-body" id="vs-body"></div>
+          <button class="btn vs" id="btn-vs">受けて立つ！<small>同じ条件で、相手のゴーストと勝負</small></button>
+        </div>
+        <div class="route-row" id="route-row" role="tablist" aria-label="路線"></div>
         <div class="menu">
           <button class="btn intro" id="btn-intro">🔰 はじめての方は 入門コース<small id="intro-desc">停留所 5 か所・約 2 分</small></button>
-          <button class="btn primary" id="btn-start">出発進行！<small>通常運行（停留所 15 か所・約 7 分）</small></button>
+          <button class="btn primary" id="btn-start">出発進行！<small id="start-desc">通常運行（停留所 15 か所・約 7 分）</small></button>
           <div class="mode-row">
             <button class="btn mode daily" id="btn-daily"><b>📅 日替わりチャレンジ</b><small id="daily-desc">今日の条件</small></button>
             <button class="btn mode rampage" id="btn-rampage"><b>🦖 暴走モード</b><small id="rampage-desc">2分間ひたすら壊す</small></button>
@@ -248,6 +254,7 @@
             <div class="res-best" id="res-best"></div>
           </div>
         </div>
+        <div class="res-vs hidden" id="res-vs"></div>
         <div class="res-clips hidden" id="res-clips">
           <div class="clips-head">🎬 ハイライト動画 <small id="clips-note">保存して X にそのまま貼れます</small></div>
           <div class="clips-list" id="clips-list"></div>
@@ -266,6 +273,14 @@
           <button class="btn x-post" id="btn-post-x">𝕏 に投稿</button>
           <button class="btn" id="btn-share">結果を画像でシェア</button>
           <button class="btn" id="btn-title">タイトルへ</button>
+        </div>
+        <div class="vs-make hidden" id="vs-make">
+          <div class="vs-make-head">⚔️ この走りで友だちに挑戦状を出す <small>相手は同じ条件で、あなたのゴーストと勝負します</small></div>
+          <div class="vs-make-row">
+            <input id="vs-name" maxlength="10" placeholder="ニックネーム（任意）" autocomplete="off" />
+            <button class="btn vs" id="btn-vs-post">𝕏 に挑戦状を投稿</button>
+            <button class="btn" id="btn-vs-copy">URL をコピー</button>
+          </div>
         </div>
       </div>
     </section>

@@ -54,8 +54,21 @@ export function createSky(scene) {
   for (const m of [domeMesh, mountains, clouds]) m.frustumCulled = false;
   scene.add(group);
 
+  const domeCol = dome.getAttribute('color');
   return {
     group,
+    /** 空の色を変える（天気・時間帯）。mount は山の色に掛ける色 */
+    setColors(topC, horC, cloudC, mountC = '#ffffff') {
+      top.set(topC);
+      hor.set(horC);
+      for (let i = 0; i < pos.count; i++) {
+        c.copy(hor).lerp(top, Math.pow(Math.max(0, pos.getY(i)), 0.6));
+        domeCol.setXYZ(i, c.r, c.g, c.b);
+      }
+      domeCol.needsUpdate = true;
+      cloudMat.color.set(cloudC);
+      mountains.material.color.set(mountC);
+    },
     update(camera) {
       const R = camera.far * 0.85;
       group.position.set(camera.position.x, 0, camera.position.z);

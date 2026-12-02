@@ -3,7 +3,20 @@ import { formatClock, formatYen } from '../game/rules.js';
 import { PENALTY, RULES } from '../config.js';
 import { loadBest, submitBest, saveSettings } from '../core/storage.js';
 import { ACHIEVEMENTS, loadAchievements } from '../game/achievements.js';
-import { shareResult, postToX } from './share.js';
+import { shareResult, postToX, gameUrl } from './share.js';
+import { WEATHERS } from '../world/atmosphere.js';
+import { cleanName } from '../game/challenge.js';
+import { ROUTE, ROUTES } from '../game/routes.js';
+
+/** 路線を変える（停留所や地形の作り直しが要るので、URL を変えて読み込み直す） */
+export function routeUrl(id, extra = {}) {
+  const p = new URLSearchParams(location.search);
+  for (const k of ['route', 'vs', 'n']) p.delete(k);
+  if (id !== 'main') p.set('route', id);
+  for (const [k, v] of Object.entries(extra)) if (v) p.set(k, v);
+  const q = p.toString();
+  return location.pathname + (q ? '?' + q : '');
+}
 import { dailyChallenge } from '../game/modes.js';
 import { saveClip } from '../core/clips.js';
 
@@ -47,10 +60,36 @@ export class Screens {
   }
 
   _bind() {
-    this._click('btn-start', () => this.game.startRun('normal'), 'ui_ok');
-    this._click('btn-intro', () => this.game.startRun('intro'), 'ui_ok');
-    this._click('btn-daily', () => this.game.startRun('daily'), 'ui_ok');
-    this._click('btn-rampage', () => this.game.startRun('rampage'), 'ui_ok');
+    this._click('btn-start', () => this.game.startRun('normal', { vs: false }), 'ui_ok');
+    this._click('btn-intro', () => this.game.startRun('intro', { vs: false }), 'ui_ok');
+    this._click('btn-daily', () => this.game.startRun('daily', { vs: false }), 'ui_ok');
+    this._click('btn-rampage', () => this.game.startRun('rampage', { vs: false }), 'ui_ok');
+    // ゴースト対戦
+    this._click('btn-vs', () => this.game.challenge && this.game.startRun('normal', { vs: true }), 'ui_ok');
+    this._click('btn-vs-post', () => {
+      const u = this._vsUrl();
+      if (!u) return;
+      const r = this.lastResult;
+      const text = `限界バス運行！で ${r.total.toLocaleString('ja-JP')}点（ランク${r.rank}）\nこの走りに勝てる？ 同じ条件でゴーストと勝負👻\n#限界バス運行`;
+      window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}&url=${encodeURIComponent(u)}`, '_blank', 'noopener');
+    });
+    this._click('btn-vs-copy', async () => {
+      const u = this._vsUrl();
+      if (!u) return;
+      try {
+        await navigator.clipboard.writeText(u);
+        $('btn-vs-copy').textContent = 'コピーしました！';
+      } catch (_) {
+        window.prompt('この URL を送ってください', u);
+      }
+    });
+    $('vs-name').value = this.settings.vsName || '';
+    $('vs-name').addEventListener('input', (e) => {
+      this.settings.vsName = cleanName(e.target.value);
+      saveSettings(this.settings);
+    });
+    // 名前の入力中にキー操作（スペースでドリフトなど）が効かないように
+    $('vs-name').addEventListener('keydown', (e) => e.stopPropagation());
     this._click('btn-achievements', () => {
       this.backTo = 'title';
       this._fillAchievements();
@@ -268,9 +307,36 @@ export class Screens {
     return !!this.settings.minimap;
   }
 
+  _fillRoutes() {
+    const row = $('route-row');
+    if (!row || row.childElementCount) return;
+    for (const r of Object.values(ROUTES)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = r.id === ROUTE.id ? 'on' : '';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', r.id === ROUTE.id ? 'true' : 'false');
+      b.innerHTML = `${r.icon} ${r.short}<small>${r.desc.replace(/（.*）/, '')}</small>`;
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (r.id === ROUTE.id) return;
+        this.audio.play('ui_ok', { volume: 0.7 });
+        location.href = routeUrl(r.id);
+      });
+      row.appendChild(b);
+    }
+  }
+
   refreshBest() {
-    const b = loadBest();
-    $('title-best').textContent = b ? `自己ベスト ${b.total.toLocaleString('ja-JP')}点（ランク${b.rank}）` : '';
+    this._fillRoutes();
+    const main = ROUTE.id === 'main';
+    const nStops = ROUTE.stops.length;
+    $('start-desc').textContent = `${ROUTE.name}（停留所 ${nStops} か所・${ROUTE.desc.match(/約 \d+ 分/) || ''}）`;
+    // 入門コースと日替わりは本線だけ
+    $('btn-intro').classList.toggle('hidden', !main);
+    $('btn-daily').classList.toggle('hidden', !main);
+    const b = loadBest(main ? 'normal' : `normal:${ROUTE.id}`);
+    $('title-best').textContent = b ? `${main ? '' : ROUTE.name + 'の'}自己ベスト ${b.total.toLocaleString('ja-JP')}点（ランク${b.rank}）` : '';
     const d = dailyChallenge();
     const db = loadBest('daily', d.key);
     $('daily-desc').textContent = d.picks.map((p) => `${p.icon}${p.name}`).join('＋') + (db ? `／今日のベスト ${db.total.toLocaleString('ja-JP')}` : '');
@@ -295,13 +361,51 @@ export class Screens {
     }).join('');
   }
 
+  /** 挑戦状の URL（名前つき） */
+  _vsUrl() {
+    const code = this.game && this.game.lastVsCode;
+    if (!code) return null;
+    const name = cleanName($('vs-name').value);
+    return `${gameUrl()}?${ROUTE.id !== 'main' ? `route=${ROUTE.id}&` : ''}vs=${code}${name ? '&n=' + encodeURIComponent(name) : ''}`;
+  }
+
+  /** 挑戦状の準備ができたら「挑戦状を出す」を見せる */
+  vsReady(on) {
+    $('vs-make').classList.toggle('hidden', !on);
+    $('btn-vs-copy').textContent = 'URL をコピー';
+  }
+
+  /** タイトルに届いた挑戦状を出す */
+  showChallenge(ch) {
+    const card = $('vs-card');
+    if (!ch) return card.classList.add('hidden');
+    card.classList.remove('hidden');
+    if (ch.error) {
+      $('vs-body').textContent = ch.error;
+      $('btn-vs').classList.add('hidden');
+      return;
+    }
+    const w = WEATHERS[ch.w] || WEATHERS.day;
+    const mode = ch.m === 'daily' ? `日替わり ${String(ch.d || '').slice(5).replace('-', '/')}` : (ROUTES[ch.r] || ROUTES.main).name;
+    const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    $('vs-body').innerHTML = `<b>${esc(ch.n)}</b> さん　${Number(ch.sc).toLocaleString('ja-JP')}点（ランク${esc(ch.rk)}）<br>${mode}・${w.icon}${w.label}`;
+  }
+
   showResult(r) {
     this.lastResult = r;
+    this.vsReady(false);
+    const vsEl = $('res-vs');
+    if (r.vs) {
+      vsEl.classList.remove('hidden');
+      vsEl.classList.toggle('win', r.vs.win);
+      const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+      vsEl.innerHTML = `${r.vs.win ? '🏆 勝利！' : '😣 負け…'} VS ${esc(r.vs.name)}<small>相手 ${r.vs.score.toLocaleString('ja-JP')}点（ランク${esc(r.vs.rank)}）　差 ${r.vs.diff >= 0 ? '+' : ''}${r.vs.diff.toLocaleString('ja-JP')}点</small>`;
+    } else vsEl.classList.add('hidden');
     this.showClips(this.game && this.game.lastClips);
     $('btn-share').textContent = '結果を画像でシェア';
     const day = r.daily ? r.daily.key : null;
-    const isNew = submitBest({ total: r.total, rank: r.rank, stopsServed: r.stopsServed, damage: r.damage }, r.mode, day);
-    const best = loadBest(r.mode, day);
+    const isNew = submitBest({ total: r.total, rank: r.rank, stopsServed: r.stopsServed, damage: r.damage }, r.bestKey || r.mode, day);
+    const best = loadBest(r.bestKey || r.mode, day);
     const rampage = r.mode === 'rampage';
     const rankEl = $('res-rank');
     rankEl.textContent = r.rank;
@@ -375,7 +479,7 @@ export class Screens {
       '<caption>スコア内訳</caption>' +
       row('運賃収入', '+' + formatYen(r.fare), 'plus') +
       row(`定時ボーナス（最大 ${r.maxCombo} コンボ）`, '+' + formatYen(r.onTimeBonus), 'plus') +
-      row(`運転技術（ピタッ！${r.pita.perfect}回${r.driftCount ? `・ドリフト${r.driftCount}回` : ''}${r.rival.wins + r.rival.losses ? `・ライバル${r.rival.wins}勝` : ''}）`, '+' + formatYen(r.skillBonus), 'plus') +
+      row(`運転技術（ピタッ！${r.pita.perfect}回${r.driftCount ? `・ドリフト${r.driftCount}回` : ''}${r.jumps ? `・ジャンプ${r.jumps}回` : ''}${r.rival.wins + r.rival.losses ? `・ライバル${r.rival.wins}勝` : ''}）`, '+' + formatYen(r.skillBonus), 'plus') +
       row(`巻きボーナス（速く走った区間 ${r.makiLegs || 0}）`, '+' + formatYen(r.makiBonus || 0), 'plus') +
       (r.hurry.total || (r.specials && r.specials.length) ? row(`チップ（急ぎ客 ${r.hurry.done}/${r.hurry.total}・VIP・団体・スリル好き）`, '+' + formatYen(r.tips), 'plus') : '') +
       row('全停留所制覇ボーナス', r.allStopsBonus ? '+' + formatYen(r.allStopsBonus) : '¥0', 'plus') +
@@ -396,6 +500,7 @@ export class Screens {
       `<tr><td>踏切無視</td><td>${c.crossing || 0}回</td><td class="minus">${formatYen(-(r.crossingFine || 0))}</td></tr>` +
       (c.vip ? `<tr><td>VIP からクレーム</td><td>${c.vip}回</td><td class="minus">${formatYen(-(r.vipFine || 0))}</td></tr>` : '') +
       (c.police ? `<tr><td>パトカーに御用</td><td>${c.police}回</td><td class="minus">${formatYen(-(r.policeFine || 0))}</td></tr>` : '') +
+      (c.splash ? `<tr><td>川へ転落</td><td>${c.splash}回</td><td class="minus">${formatYen(-(r.splashFine || 0))}</td></tr>` : '') +
       (c.train ? `<tr><td>電車と接触事故</td><td>${c.train}回</td><td class="minus">${formatYen(-c.train * RULES.trainCrashPenalty)}</td></tr>` : '');
 
     const PITA = { perfect: 'ピタッ！', great: 'ナイス', good: 'まあまあ', miss: '—' };

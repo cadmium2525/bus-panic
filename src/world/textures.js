@@ -70,6 +70,80 @@ export function windowTexture() {
   return finish(c, { repeat: true });
 }
 
+/**
+ * 夜の窓あかり（emissiveMap 用）。窓の位置は windowTexture と同じで、4×4 リピート分をまとめて描く（repeat 0.25 で貼る）。
+ * 灯っている窓だけ明るく、それ以外は黒
+ */
+export function windowNightTexture() {
+  const B = 4, W = 256, H = 192;
+  const c = canvas(W * B, H * B);
+  const g = c.getContext('2d');
+  const rnd = seeded(31);
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, W * B, H * B);
+  const warm = ['#ffd98a', '#ffe7b0', '#fff2d6', '#cfe4ff', '#ffc870'];
+  for (let by = 0; by < B; by++) {
+    for (let bx = 0; bx < B; bx++) {
+      for (let row = 0; row < 2; row++) {
+        for (let col = 0; col < 2; col++) {
+          if (rnd() > 0.48) continue;
+          const x = bx * W + col * 128 + 18, y = by * H + row * 96 + 22, w = 92, h = 52;
+          g.fillStyle = warm[Math.floor(rnd() * warm.length)];
+          g.globalAlpha = 0.55 + rnd() * 0.45;
+          g.fillRect(x, y, w, h);
+          // カーテンや人影
+          g.globalAlpha = 1;
+          g.fillStyle = 'rgba(0,0,0,0.35)';
+          if (rnd() < 0.4) g.fillRect(x + w * (0.5 + rnd() * 0.3), y, w * 0.2, h);
+          g.fillStyle = '#000';
+          g.fillRect(x + w / 2 - 2, y, 4, h);
+        }
+      }
+    }
+  }
+  g.globalAlpha = 1;
+  const t = finish(c, { repeat: true });
+  t.repeat.set(1 / B, 1 / B);
+  return t;
+}
+
+/** 住宅の夜の窓あかり（houseTexture と同じ配置。4×4 リピート分） */
+export function houseNightTexture() {
+  const B = 4, W = 192, H = 96;
+  const c = canvas(W * B, H * B);
+  const g = c.getContext('2d');
+  const rnd = seeded(57);
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, W * B, H * B);
+  for (let by = 0; by < B; by++) {
+    for (let bx = 0; bx < B; bx++) {
+      for (const [x, y, w, h] of [[40, 30, 44, 34], [120, 30, 30, 34]]) {
+        if (rnd() > 0.55) continue;
+        g.fillStyle = rnd() < 0.8 ? '#ffd27a' : '#bfe0ff';
+        g.globalAlpha = 0.6 + rnd() * 0.4;
+        g.fillRect(bx * W + x, by * H + y, w, h);
+      }
+    }
+  }
+  g.globalAlpha = 1;
+  const t = finish(c, { repeat: true });
+  t.repeat.set(1 / B, 1 / B);
+  return t;
+}
+
+/** 丸いぼかし（街灯の光・光だまり用） */
+export function glowTexture(inner = 'rgba(255,255,255,1)', mid = 'rgba(255,255,255,0.35)') {
+  const c = canvas(64, 64);
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, inner);
+  gr.addColorStop(0.35, mid);
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 64, 64);
+  return finish(c, { srgb: false });
+}
+
 /** 住宅の壁（小窓） 6m × 3m で1リピート */
 export function houseTexture() {
   const W = 192, H = 96;

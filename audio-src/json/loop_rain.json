@@ -1,0 +1,88 @@
+{
+ "length": 2.4,
+ "normalize": -6,
+ "layers": [
+  {
+   "src": "noise",
+   "width": 0.9,
+   "len": 2.4,
+   "filter": {
+    "type": "bp",
+    "freq": 3800,
+    "q": 0.5
+   },
+   "amp": [
+    [
+     0,
+     1
+    ],
+    [
+     2.4,
+     1
+    ]
+   ],
+   "gain": -4
+  },
+  {
+   "src": "noise",
+   "width": 0.8,
+   "len": 2.4,
+   "filter": {
+    "type": "bp",
+    "freq": 1200,
+    "q": 0.7
+   },
+   "amp": [
+    [
+     0,
+     1
+    ],
+    [
+     2.4,
+     1
+    ]
+   ],
+   "gain": -14
+  },
+  {
+   "src": "crackle",
+   "density": 60,
+   "filter": {
+    "type": "bp",
+    "freq": 2600,
+    "q": 1.2
+   },
+   "len": 2.4,
+   "amp": [
+    [
+     0,
+     1
+    ],
+    [
+     2.4,
+     1
+    ]
+   ],
+   "gain": -10
+  }
+ ],
+ "fx": [
+  {
+   "type": "eq",
+   "bands": [
+    {
+     "type": "hp",
+     "freq": 500,
+     "slope": 24
+    }
+   ]
+  },
+  {
+   "type": "reverb",
+   "size": 0.6,
+   "decay": 0.6,
+   "mix": 0.1
+  }
+ ],
+ "fadeOut": 0
+}

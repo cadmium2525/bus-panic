@@ -71,7 +71,9 @@ export const AUDIO = {
     "boost": "audio/sfx_boost.mp3",
     "boost_ready": "audio/sfx_boost_ready.mp3",
     "busted": "audio/sfx_busted.mp3",
-    "escape": "audio/sfx_escape.mp3"
+    "escape": "audio/sfx_escape.mp3",
+    "jump": "audio/sfx_jump.mp3",
+    "thunder": "audio/sfx_thunder.mp3"
   },
   "loops": {
     "engine": {
@@ -92,6 +94,10 @@ export const AUDIO = {
     },
     "siren": {
       "file": "audio/loop_siren.wav",
+      "loop": 2
+    },
+    "rain": {
+      "file": "audio/loop_rain.wav",
       "loop": 2
     }
   }

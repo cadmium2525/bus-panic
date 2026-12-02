@@ -194,7 +194,7 @@ export class Passengers {
         // 待っている間はそわそわ
         bob = Math.max(0, Math.sin(time * 2 + p.phase)) * 0.03;
       }
-      d.position.set(p.x, p.y + bob, p.z);
+      d.position.set(p.x, p.y + bob + (this.ground && p.x > 440 ? Math.max(0, this.ground(p.x, p.z)) : 0), p.z);
       d.rotation.set(0, p.h, 0);
       d.scale.setScalar(1);
       d.updateMatrix();

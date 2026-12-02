@@ -122,8 +122,9 @@ export class Police {
       this.vy -= 20 * dt;
       this.x += this.vx * dt;
       this.z += this.vz * dt;
-      this.y = Math.max(0, this.y + this.vy * dt);
-      if (this.y === 0) {
+      const gy = this.groundFn ? Math.max(0, this.groundFn(this.x, this.z)) : 0;
+      this.y = Math.max(gy, this.y + this.vy * dt);
+      if (this.y === gy) {
         this.vx *= Math.pow(0.1, dt);
         this.vz *= Math.pow(0.1, dt);
         this.vy = Math.abs(this.vy) > 3 ? -this.vy * 0.3 : 0;
@@ -165,12 +166,19 @@ export class Police {
     if (dB < 16) vt = Math.min(vt, (target.speed || 0) + 3 + dB * 0.3);
     // バスのすぐ後ろ（車体どうしがくっつく距離）では押さずに止まる
     if (dB < 9.5) vt = Math.min(vt, Math.max(0, (target.speed || 0) - 0.5));
+    // 踏切・跳ね橋の遮断機の手前では止まる（パトカーは飛ばない）
+    if (this.stopper) {
+      const ds = this.stopper.shouldStop(this.x, this.z, this.h);
+      if (ds < 30) vt = Math.min(vt, Math.max(0, ds - 3) * 0.9);
+    }
     this.speed += Math.max(-12 * dt, Math.min(7 * dt, vt - this.speed));
     const nfx = Math.sin(this.h), nfz = Math.cos(this.h);
     this.vx = nfx * this.speed;
     this.vz = nfz * this.speed;
     this.x += this.vx * dt;
     this.z += this.vz * dt;
+    // 坂（峠）では地面の高さに合わせる
+    this.y = this.groundFn ? Math.max(0, this.groundFn(this.x, this.z)) : 0;
     // 前にいる車は跳ね飛ばして進む
     if (traffic && this.speed > 6) {
       for (const car of traffic.cars) {

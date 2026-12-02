@@ -32,6 +32,9 @@ export const ACHIEVEMENTS = [
   { id: 'daily', icon: '📅', name: '日替わり完走', desc: '日替わりチャレンジで終点にたどり着く' },
   { id: 'rampage', icon: '🦖', name: '怪獣バス', desc: '暴走モードで 100,000 点以上' },
   { id: 'train', icon: '🚃', name: '開かずの踏切の逆襲', desc: '電車にはね飛ばされる' },
+  { id: 'jump', icon: '🛫', name: 'バスは空を飛ぶ', desc: 'ジャンプ台から 30m 以上飛ぶ' },
+  { id: 'bridge', icon: '🌉', name: '跳ね橋ジャンプ', desc: '上がった跳ね橋を飛び越える' },
+  { id: 'vswin', icon: '⚔️', name: '返り討ち', desc: 'ゴースト対戦の挑戦状を受けて勝つ' },
 ];
 
 function read() {

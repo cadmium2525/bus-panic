@@ -248,8 +248,15 @@ export class Bus {
     this.brakeHold = 0;
     this.slip = 0;
     this.decel = 0;
-    this.air = 0; // 宙に浮いている高さ（電車にはね飛ばされたとき）
-    this.airVy = 0;
+    this.air = 0; // 地面からの高さ（ジャンプ台から飛んだとき・電車にはね飛ばされたとき）
+    this.airVy = 0; // 宙にいるときの上下の速さ
+    this.gy = 0; // 真下の地面の高さ（ジャンプ台・跳ね橋・坂）
+    this.gvy = 0; // 地面に沿って走っているときの上下の速さ
+    this.slopeP = 0; // 坂・飛行中の車体の傾き（見た目）
+    this.alt = 0;
+    this.palt = 0;
+    this.takeoff = false; // ジャンプ台などから飛び出した瞬間（game が読んで消す）
+    this.splash = false;
     this.tumble = 0; // 横転（見た目だけ）
     this.tumbleV = 0;
     this._aLat = 0;
@@ -257,6 +264,7 @@ export class Bus {
     this.driftK = 0; // ドリフトの深さ（0〜1）
     this.drifting = false;
     this.boosting = false; // 限界突破ブースト中
+    if (this.groundFn) this.snapGround();
   }
 
   /** 乗車人数に応じて車内の頭を表示（0 番目は運転手） */
@@ -271,13 +279,13 @@ export class Bus {
     const fx = Math.sin(this.h), fz = Math.cos(this.h);
     const rx = -fz, rz = fx;
     const a = -BUS.wheelBase / 2 + 0.2, w = BUS.width / 2 - 0.18;
-    return [-1, 1].map((sd) => ({ x: this.x + fx * a + rx * w * sd, z: this.z + fz * a + rz * w * sd, y: this.lift }));
+    return [-1, 1].map((sd) => ({ x: this.x + fx * a + rx * w * sd, z: this.z + fz * a + rz * w * sd, y: this.lift + this.gy }));
   }
   /** 排気管の位置（車体後部の左下） */
   exhaustPos() {
     const fx = Math.sin(this.h), fz = Math.cos(this.h);
     const rx = -fz, rz = fx;
-    return { x: this.x - fx * (BUS.length / 2 + 0.2) - rx * 0.8, y: 0.45 + this.lift, z: this.z - fz * (BUS.length / 2 + 0.2) - rz * 0.8 };
+    return { x: this.x - fx * (BUS.length / 2 + 0.2) - rx * 0.8, y: 0.45 + this.lift + this.gy + this.air, z: this.z - fz * (BUS.length / 2 + 0.2) - rz * 0.8 };
   }
 
   get forward() {
@@ -357,6 +365,17 @@ export class Bus {
       else if (!input.throttle) vf *= Math.exp(-12 * dt);
     }
     this.braking = !!input.brake && vf > 0.4;
+    // 坂：上りは遅く、下りは速く（ジャンプ台・跳ね橋・峠）
+    this.slope = 0;
+    if (this.groundFn && !this.airborne) {
+      const hb = BUS.wheelBase / 2;
+      const gF = this.groundFn(this.x + fx * hb, this.z + fz * hb), gB = this.groundFn(this.x - fx * hb, this.z - fz * hb);
+      // 崖（跳ね橋のすき間）の向こうは見ない：残ったほうのタイヤと車体の真ん中で傾きを測る
+      const fOk = gF > this.gy - 3.5, bOk = gB > this.gy - 3.5;
+      const sl = fOk && bOk ? (gF - gB) / BUS.wheelBase : fOk ? (gF - this.gy) / hb : bOk ? (this.gy - gB) / hb : 0;
+      this.slope = THREE.MathUtils.clamp(sl, -0.9, 0.9);
+      along -= 9.8 * this.slope;
+    }
     const prevVf = vf;
     vf += along * dt;
     // ドリフト：サイドブレーキで滑り始め、放してもアクセルとハンドルを入れていれば滑り続ける（パワースライド）
@@ -388,7 +407,8 @@ export class Bus {
     if (Math.abs(vf) > 4) yaw *= 1 + 0.95 * dk; // ドリフト中は車体が大きく振れる
 
     // 横滑り（グリップ）。ドリフト中は低く、抜けると少しずつ戻る
-    const grip = (BUS.grip + (BUS.handbrakeGrip - BUS.grip) * Math.sqrt(dk)) * (this.airborne ? 0.04 : 1);
+    // 雨の日はグリップが落ちる（tuning.grip）
+    const grip = (BUS.grip + (BUS.handbrakeGrip - BUS.grip) * Math.sqrt(dk)) * (this.tuning.grip ?? 1) * (this.airborne ? 0.04 : 1);
     vl *= Math.exp(-grip * dt);
 
     const h0 = this.h;
@@ -402,27 +422,7 @@ export class Bus {
     this.vz = nfz * vf + nrz * vl;
     this.x += this.vx * dt;
     this.z += this.vz * dt;
-    // 宙に浮いているとき（重力・着地のバウンド・横転）
-    if (this.air > 0 || this.airVy > 0) {
-      this.airVy -= 22 * dt;
-      this.air += this.airVy * dt;
-      this.tumble += this.tumbleV * dt;
-      if (this.air <= 0) {
-        this.air = 0;
-        this.landing = Math.abs(this.airVy);
-        this.airVy = this.airVy < -5 ? -this.airVy * 0.32 : 0;
-        if (this.airVy > 0) this.air = 0.001;
-        this.tumbleV *= 0.35;
-        this.vx *= 0.7;
-        this.vz *= 0.7;
-      }
-    } else if (this.tumble !== 0) {
-      // 着地したら、近いほうの向きに起き上がる（必ずタイヤが下）
-      const up = Math.round(this.tumble / (Math.PI * 2)) * Math.PI * 2;
-      this.tumbleV = 0;
-      this.tumble += (up - this.tumble) * Math.min(1, dt * 6);
-      if (Math.abs(up - this.tumble) < 0.01) this.tumble = 0;
-    }
+    this._vertical(dt);
 
     // 姿勢（ロール・ピッチ）用の加速度
     const aLat = vf * yaw;
@@ -443,7 +443,7 @@ export class Bus {
 
     // 小物
     let propsSlow = 0;
-    if (env.props) {
+    if (env.props && this.air < 1.2) {
       this._updateCircles();
       propsSlow = env.props.collideBus(this.circles, BUS.collisionRadius, this, env.t);
       if (propsSlow > 0) {
@@ -457,6 +457,83 @@ export class Bus {
     this.speed = Math.hypot(this.vx, this.vz);
     this._updatePose(dt, impact);
     return { impact, propsSlow };
+  }
+
+  /** 上下の動き：地面に沿って走る／ジャンプ台の頂上や跳ね橋の先で飛び出す／重力・着地・横転 */
+  _vertical(dt) {
+    const G = 20;
+    const gOld = this.gy;
+    const gNew = this.groundFn ? this.groundFn(this.x, this.z) : 0;
+    this.palt = this.alt;
+    if (this.air > 0 || this.airVy > 0) {
+      let alt = gOld + this.air;
+      this.airVy -= G * dt;
+      alt += this.airVy * dt;
+      this.tumble += this.tumbleV * dt;
+      // 宙にいて、目の前の地面のほうが高い（跳ね橋の先端の下にぶつかった）→ はね返されて落ちる
+      if (gNew - gOld > 1.5 && alt < gNew - 1.2) {
+        this.x = this.px;
+        this.z = this.pz;
+        this.vx *= -0.25;
+        this.vz *= -0.25;
+        this.wallHit = true;
+        this.gy = gOld;
+        this.air = Math.max(0.06, alt - gOld);
+        this.alt = this.gy + this.air;
+        return;
+      }
+      if (alt <= gNew) {
+        // 着地（地面の上下の動きとの差が衝撃）
+        const gv = (gNew - gOld) / dt;
+        this.landing = Math.min(30, Math.max(0, gv - this.airVy));
+        const tumbling = Math.abs(this.tumbleV) > 0.5 || Math.abs(Math.sin(this.tumble)) > 0.3;
+        this.airVy = this.landing > 5 ? this.landing * 0.3 : 0;
+        alt = gNew + (this.airVy > 0 ? 0.001 : 0);
+        this.tumbleV *= 0.35;
+        const keep = tumbling ? 0.7 : 1 - Math.min(0.15, this.landing * 0.012);
+        this.vx *= keep;
+        this.vz *= keep;
+        this.gvy = 0;
+      }
+      this.air = Math.max(0, alt - gNew);
+      if (this.air === 0 && this.airVy <= 0) this.airVy = 0;
+    } else {
+      // 地面に沿って走る。地面が急に下がると（ジャンプ台の頂上・跳ね橋の先）勢いで飛び出す
+      const gv = (gNew - gOld) / dt;
+      if (this.gvy > 1.2 && gv < this.gvy - G * dt * 1.5) {
+        this.airVy = Math.min(16, this.gvy * 1.25);
+        this.air = Math.max(0.06, gOld + this.airVy * dt - gNew);
+        this.takeoff = true;
+        this.gvy = 0;
+      } else if (gNew < gOld - 0.8) {
+        // 段差・隙間に落ちる
+        this.airVy = Math.min(0, this.gvy);
+        this.air = gOld - gNew;
+        this.gvy = 0;
+      } else this.gvy = gv;
+      if (this.tumble !== 0) {
+        // 着地したら、近いほうの向きに起き上がる（必ずタイヤが下）
+        const up = Math.round(this.tumble / (Math.PI * 2)) * Math.PI * 2;
+        this.tumbleV = 0;
+        this.tumble += (up - this.tumble) * Math.min(1, dt * 6);
+        if (Math.abs(up - this.tumble) < 0.01) this.tumble = 0;
+      }
+    }
+    this.gy = gNew;
+    this.alt = this.gy + this.air;
+    // 川に落ちた
+    if (this.alt < -1.6) this.splash = true;
+  }
+
+  /** 地面の高さを今の位置に合わせる（ワープ・リセットのあと） */
+  snapGround() {
+    this.gy = this.groundFn ? Math.max(0, this.groundFn(this.x, this.z)) : 0;
+    this.air = 0;
+    this.airVy = 0;
+    this.gvy = 0;
+    this.alt = this.palt = this.gy;
+    this.slopeP = 0;
+    this.splash = false;
   }
 
   _updateCircles() {
@@ -511,8 +588,8 @@ export class Bus {
             }
           }
         }
-        // 電柱など
-        if (env.staticHash) {
+        // 電柱など（高く飛んでいれば越える）
+        if (env.staticHash && this.air < 3) {
           env.staticHash.query(c.x, c.z, c.r + 1, near);
           for (const s of near) {
             const hit = circleVsCircle(c.x, c.z, c.r, s.x, s.z, s.r);
@@ -522,8 +599,8 @@ export class Bus {
             }
           }
         }
-        // 他車
-        if (env.cars) {
+        // 他車（高く飛んでいれば越える）
+        if (env.cars && this.air < 1.4) {
           for (const car of env.cars) {
             if (!car.solid) continue;
             const reach = car.reach || 6;
@@ -586,6 +663,9 @@ export class Bus {
     if (impact > 3) {
       this.pitchV += Math.min(1.2, impact * 0.08);
     }
+    // 坂の傾き。飛んでいる間は放物線に沿って機首が上下する
+    const sp = this.airborne && !this.tumbleV ? -Math.atan2(this.airVy, Math.max(6, Math.abs(this.vf))) * 0.55 : -Math.atan(this.slope || 0);
+    this.slopeP += (THREE.MathUtils.clamp(sp, -0.6, 0.6) - this.slopeP) * Math.min(1, dt * (this.airborne ? 3 : 10));
     this.wheelRot += (this.vf * dt) / 0.52;
     this.doorOpen += THREE.MathUtils.clamp(this.doorTarget - this.doorOpen, -dt * 2.5, dt * 2.5);
     this.blink += dt;
@@ -605,10 +685,14 @@ export class Bus {
     const z = this.pz + (this.z - this.pz) * alpha;
     let dh = this.h - this.ph;
     const h = this.ph + dh * alpha;
-    m.root.position.set(x, this.lift + this.air, z);
+    const y = this.palt + (this.alt - this.palt) * alpha;
+    m.root.position.set(x, this.lift + y, z);
     m.root.rotation.set(0, h, 0);
     m.body.position.y = this.bounce * 0.6 + (this.tumble ? Math.abs(Math.sin(this.tumble)) * 1.3 : 0);
-    m.body.rotation.set(this.pitch, 0, this.roll + this.tumble);
+    m.body.rotation.set(this.pitch + this.slopeP, 0, this.roll + this.tumble);
+    // タイヤも車体と一緒に傾ける。丸影は地面に残す
+    for (const w of m.wheels) w.pivot.position.y = 0.52 - Math.sin(this.slopeP) * (w.pivot.position.z || 0);
+    m.blob.position.y = 0.03 - this.air;
     for (const w of m.wheels) {
       w.mesh.rotation.x = this.wheelRot;
       if (w.front) w.pivot.rotation.y = this.steer * BUS.maxSteer * 0.8;

@@ -1766,3 +1766,130 @@ body.no-touch .hint {
   background: rgba(60, 60, 90, 0.55);
   color: #d7defa;
 }
+
+/* ---- ゴースト対戦 ---- */
+.vs-card {
+  margin: 10px auto 4px;
+  max-width: 420px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(255, 120, 40, 0.92), rgba(200, 40, 90, 0.92));
+  color: #fff;
+  text-align: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+.vs-head {
+  font-weight: 800;
+  font-size: 15px;
+}
+.vs-body {
+  font-size: 13px;
+  margin: 4px 0 8px;
+  line-height: 1.5;
+}
+.vs-body b {
+  font-size: 15px;
+}
+.btn.vs {
+  background: #fff3c4;
+  color: #7a2400;
+  font-weight: 800;
+}
+.btn.vs small {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.8;
+}
+.vs-card .btn.vs {
+  width: 100%;
+}
+.res-vs {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-weight: 800;
+  text-align: center;
+  background: rgba(255, 140, 60, 0.16);
+  border: 2px solid #ff8c3c;
+}
+.res-vs.win {
+  background: rgba(70, 200, 120, 0.18);
+  border-color: #46c878;
+}
+.res-vs small {
+  display: block;
+  font-weight: 600;
+  opacity: 0.85;
+}
+.vs-make {
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(255, 140, 60, 0.12);
+  border: 1px dashed rgba(255, 140, 60, 0.7);
+}
+.vs-make-head {
+  font-weight: 800;
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+.vs-make-head small {
+  display: block;
+  font-weight: 500;
+  font-size: 11px;
+  opacity: 0.8;
+}
+.vs-make-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.vs-make-row input {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  font-size: 14px;
+}
+.vs-make-row .btn {
+  flex: 1 1 auto;
+  margin: 0;
+}
+
+/* ---- 路線えらび ---- */
+.route-row {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  margin: 8px auto 2px;
+  max-width: 460px;
+}
+.route-row button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px 4px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.25;
+}
+.route-row button small {
+  display: block;
+  font-size: 10px;
+  font-weight: 500;
+  opacity: 0.8;
+}
+.route-row button.on {
+  border-color: #ffd23f;
+  background: rgba(255, 210, 63, 0.25);
+}

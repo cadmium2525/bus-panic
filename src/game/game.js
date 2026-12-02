@@ -1,18 +1,22 @@
 // ゲーム本体: 描画・ループ・状態遷移・停留所処理・スコア
 import * as THREE from 'three';
-import { RULES, PENALTY, QUALITY, PHYSICS_DT, BUS, RAMPAGE, INTRO, BOOST, DRIFT, SPECIAL, POLICE } from '../config.js';
+import { RULES, PENALTY, QUALITY, PHYSICS_DT, BUS, RAMPAGE, INTRO, BOOST, DRIFT, SPECIAL, POLICE, RANKS } from '../config.js';
 import { Police } from '../entities/police.js';
 import { buildCity } from '../world/city.js';
 import { createSky } from '../world/sky.js';
+import { buildMountain } from '../world/mountain.js';
+import { Atmosphere, WEATHERS, pickWeather, weatherGrip } from '../world/atmosphere.js';
 import { MeshBuilder } from '../world/meshBuilder.js';
 import { busStopPlateTexture, labelTexture } from '../world/textures.js';
 import { Props } from '../entities/props.js';
 import { Bus } from '../entities/bus.js';
 import { Traffic } from '../entities/traffic.js';
 import { Passengers } from '../entities/passengers.js';
-import { createStops, inZone, START, stopError, approachPath, legPath, legSeconds, headingDir, courseSchedule } from './stops.js';
+import { createStops, inZone, START, ROUTE, stopError, approachPath, legPath, legSeconds, headingDir, courseSchedule } from './stops.js';
 import { remainingPassengers, resolveStop, dwellTime, computeScore, rankFor, PenaltyLedger, formatClock, comboBonus, pitaGrade, rampageMultiplier, makiBonus } from './rules.js';
 import { Railway } from '../entities/railway.js';
+import { Drawbridge, BRIDGE } from '../entities/drawbridge.js';
+import { groundAt, setDrawbridge, RAMPS } from '../world/terrain.js';
 import { planClosures, planHurry, planRivals, planSpecials, Rival, spotBehind } from './happenings.js';
 import { defaultMods, dailyChallenge, seededRandom, MODES } from './modes.js';
 import { SpatialHash } from '../core/collision.js';
@@ -20,6 +24,7 @@ import { TILE, N, T, tileAt, isDrivableType, solidRectForTile, shortestPath, til
 import { Autopilot } from './autopilot.js';
 import { Effects } from '../entities/effects.js';
 import { GhostRecorder, GhostBus, loadGhost } from './ghost.js';
+import { encodeChallenge, thinGhost, challengeGhost } from './challenge.js';
 import { Hints } from './hints.js';
 import { unlockAchievement, achievementById, achievementsForResult } from './achievements.js';
 import { loadBest } from '../core/storage.js';
@@ -99,6 +104,10 @@ export class Game {
     for (const st of this.stops) st.baseScheduled = st.scheduled; // 通常の時刻表（モードや通行止めで書き換えても戻せるように）
     this.city = buildCity(this.scene, { decorDensity: this.q.decorDensity, stops: this.stops });
     this.sky = createSky(this.scene);
+    // 街の東の山（峠線で走る。ほかの路線では遠景）
+    this.mountain = buildMountain(this.scene, { decorDensity: this.q.decorDensity, stops: this.stops });
+    // 天気と時間帯（晴れ・雨・夕方・夜）
+    this.atmo = new Atmosphere({ scene: this.scene, renderer: this.renderer, hemi: this.hemi, sun: this.sun, sky: this.sky, city: this.city });
     this.staticHash = new SpatialHash(16);
     for (const c of this.city.colliders.circles) this.staticHash.insertAABB(c, c.x - c.r, c.z - c.r, c.x + c.r, c.z + c.r);
 
@@ -118,11 +127,23 @@ export class Game {
       },
     });
     this.passengers = new Passengers(this.scene, 300);
+    this.passengers.ground = groundAt;
     this.railway = new Railway(this.scene, this.city.crossings, { period: 34 });
-    this.traffic.railway = this.railway;
+    // 跳ね橋（C 通りの川の上）。地面の高さはジャンプ台・跳ね橋から読む
+    this.drawbridge = new Drawbridge(this.scene);
+    setDrawbridge(this.drawbridge);
+    this.bus.groundFn = groundAt;
+    // 車は踏切と跳ね橋の遮断機の両方で止まる
+    const rw = this.railway, db = this.drawbridge;
+    this.stopper = { shouldStop: (x, z, h) => Math.min(rw.shouldStop(x, z, h), db.shouldStop(x, z, h)) };
+    this.traffic.railway = this.stopper;
+    this.traffic.ground = groundAt;
     this.rival = new Rival(this.scene);
-    this.rival.railway = this.railway;
+    this.rival.railway = this.stopper;
+    this.rival.bus.groundFn = groundAt;
     this.police = new Police(this.scene);
+    this.police.stopper = this.stopper;
+    this.police.groundFn = groundAt;
     this.rival.traffic = this.traffic;
     this.rival.player = this.bus;
     this.traffic.extraBuses = [this.rival];
@@ -142,7 +163,7 @@ export class Game {
         )
       : null;
     if (this.autopilot && !ap.includes('wild')) {
-      this.autopilot.railway = this.railway;
+      this.autopilot.railway = this.stopper;
       this.autopilot.traffic = this.traffic;
     }
 
@@ -220,6 +241,7 @@ export class Game {
     this.scene.fog.far = this.q.fogFar;
     this.scene.fog.near = Math.min(60, this.q.fogFar * 0.25);
     this.camera.far = this.q.fogFar + 40;
+    if (this.atmo) this.atmo.set(this.atmo.id, this.q.fogFar);
     this.camera.updateProjectionMatrix();
     this.resize();
   }
@@ -246,13 +268,16 @@ export class Game {
     const plateMat = new THREE.MeshLambertMaterial({ map: plateTex, emissive: 0x222222, side: THREE.DoubleSide });
     for (const s of this.stops) {
       const { x, z } = s.pole;
+      // 峠の停留所は坂の上（地面の高さに合わせる）
+      const gy = Math.max(0, groundAt(x, z));
+      const y0 = mb.vertexCount;
       mb.cylinder(x, 0.15, z, 0.06, 2.6, '#c7ccd0', 6);
       mb.box(x - 0.35, 0.15, z - 0.35, x + 0.35, 0.3, z + 0.35, '#5f6468');
       // 時刻表
       const ax = s.along.x, az = s.along.z;
       mb.box(x - 0.25 + ax * 0.1, 1.2, z - 0.25 + az * 0.1, x + 0.25 + ax * 0.1, 1.9, z + 0.25 + az * 0.1, '#f4f4f4');
       const plate = new THREE.Mesh(plateGeo, plateMat);
-      plate.position.set(x, 2.55, z);
+      plate.position.set(x, 2.55 + gy, z);
       plate.rotation.y = Math.atan2(s.along.x, s.along.z);
       this.scene.add(plate);
       // 屋根付き待合所（一部）
@@ -268,10 +293,12 @@ export class Game {
         mb.box(x0 + Math.abs(cz) * 0.1 + Math.abs(cx) * 0.0, 0.15, z0, x0 + 0.1 + Math.abs(cx) * 0.9, 2.4, z0 + 0.1 + Math.abs(cz) * 0.9, '#9aa3a8');
         mb.box(x1 - 0.1 - Math.abs(cx) * 0.9, 0.15, z1 - 0.1 - Math.abs(cz) * 0.9, x1, 2.4, z1, '#9aa3a8');
       }
+      if (gy) for (let k = y0; k < mb.vertexCount; k++) mb.pos[k * 3 + 1] += gy;
       // 路面の停留所枠（黄色）
       const zn = s.zone;
       const Y = 0.025, w = 0.22, col = '#f0c330';
-      const fl = (xa, za, xb, zb) => marks.quad([xa, Y, zb], [xb, Y, zb], [xb, Y, za], [xa, Y, za], col);
+      const gyAt = (xx, zz) => Y + Math.max(0, groundAt(xx, zz));
+      const fl = (xa, za, xb, zb) => marks.quad([xa, gyAt(xa, zb), zb], [xb, gyAt(xb, zb), zb], [xb, gyAt(xb, za), za], [xa, gyAt(xa, za), za], col);
       const X0 = zn.cx - zn.hx + 0.3, X1 = zn.cx + zn.hx - 0.3, Z0 = zn.cz - zn.hz + 0.3, Z1 = zn.cz + zn.hz - 0.3;
       fl(X0, Z0, X1, Z0 + w);
       fl(X0, Z1 - w, X1, Z1);
@@ -286,7 +313,7 @@ export class Game {
       // ピタ止めの白枠（ここにバスをぴったり止める）
       const tg = s.target;
       const hl = BUS.length / 2 + 0.25, hw = BUS.width / 2 + 0.2, ww = 0.16, white = '#f4f4f4';
-      const wl = (xa, za, xb, zb) => marks.quad([xa, Y + 0.004, zb], [xb, Y + 0.004, zb], [xb, Y + 0.004, za], [xa, Y + 0.004, za], white);
+      const wl = (xa, za, xb, zb) => marks.quad([xa, gyAt(xa, zb) + 0.004, zb], [xb, gyAt(xb, zb) + 0.004, zb], [xb, gyAt(xb, za) + 0.004, za], [xa, gyAt(xa, za) + 0.004, za], white);
       const ax2 = Math.abs(s.along.x) > 0.5;
       const PX0 = tg.x - (ax2 ? hl : hw), PX1 = tg.x + (ax2 ? hl : hw);
       const PZ0 = tg.z - (ax2 ? hw : hl), PZ1 = tg.z + (ax2 ? hw : hl);
@@ -342,11 +369,14 @@ export class Game {
     m.stopIndex = stop.index;
     const zn = stop.zone;
     m.zone.scale.set(zn.hx * 2 - 0.6, 0.6, zn.hz * 2 - 0.6);
-    m.zone.position.set(zn.cx, 0.3, zn.cz);
+    // 峠の停留所は坂の上
+    const gy = Math.max(0, groundAt(zn.cx, zn.cz));
+    m.baseY = gy;
+    m.zone.position.set(zn.cx, 0.3 + gy, zn.cz);
     // 光の柱と矢印はピタ止めの位置（バスの中心をここに）
     const tg = stop.target || { x: zn.cx, z: zn.cz };
-    m.beam.position.set(tg.x, 30, tg.z);
-    m.arrow.position.set(tg.x, 6.5, tg.z);
+    m.beam.position.set(tg.x, 30 + gy, tg.z);
+    m.arrow.position.set(tg.x, 6.5 + gy, tg.z);
     if (m.label.material.map) m.label.material.map.dispose();
     m.label.material.map = labelTexture([stop.terminal ? '終点' : `次は ${stop.index + 1}番`, stop.name]);
     m.label.material.needsUpdate = true;
@@ -355,6 +385,7 @@ export class Game {
 
   // ---------------- 状態遷移 ----------------
   _resetWorld() {
+    if (this.atmo && this.atmo.id !== 'day') this.atmo.set('day', this.q.fogFar);
     this.bus.reset(START.x, START.z, START.heading);
     this.traffic.spawnAll({ x: START.x, z: START.z, r: 60 });
     this.passengers.populate(this.stops);
@@ -603,18 +634,30 @@ export class Game {
     });
   }
 
-  startRun(mode = this.lastMode || 'normal') {
+  /** ゴースト対戦の挑戦状（URL から読んだもの）。null で解除 */
+  setChallenge(ch) {
+    this.challenge = ch && !ch.error && ch.pts ? ch : null;
+  }
+
+  startRun(mode = this.lastMode || 'normal', opts = { vs: this.lastVs }) {
     this.audio.unlock();
+    // ゴースト対戦：相手と同じモード・乱数の種・天気で走る
+    const vs = opts && opts.vs && this.challenge ? this.challenge : null;
+    if (vs) mode = vs.m === 'daily' ? 'daily' : 'normal';
+    // 入門コースと日替わりは本線だけ
+    if (ROUTE.id !== 'main' && (mode === 'intro' || mode === 'daily')) mode = 'normal';
     this.mode = mode;
     this.lastMode = mode;
-    const daily = mode === 'daily' ? dailyChallenge() : null;
+    this.lastVs = !!vs;
+    const dk = vs && vs.d ? vs.d.split('-').map(Number) : null;
+    const daily = mode === 'daily' ? dailyChallenge(dk ? new Date(dk[0], dk[1] - 1, dk[2]) : new Date()) : null;
     const mods = daily ? daily.mods : defaultMods();
     if (mode === 'rampage' || mode === 'intro') Object.assign(mods, { closures: 0, hurry: 0, rivals: 0, vip: 0, school: 0, thrill: 0 });
-    if (mode === 'intro') mods.police = false;
+    if (mode === 'intro') Object.assign(mods, { police: false, bridge: 0 });
     const intro = mode === 'intro';
     // このモードで回る停留所（入門コースは一部だけ）
     const course = intro ? INTRO.course.slice() : this.stops.map((s) => s.index);
-    const seed = daily ? daily.seed : this.debug.seed || (Math.random() * 4294967296) >>> 0;
+    const seed = daily ? daily.seed : vs ? vs.s >>> 0 : this.debug.seed || (Math.random() * 4294967296) >>> 0;
     const rnd = seededRandom(seed);
     // ハプニングの準備（工事の通行止めは小物として置く）
     const closures = planClosures(this.traffic.nodes, this.stops, START, rnd, mods.closures);
@@ -624,6 +667,9 @@ export class Game {
     this._resetWorld();
     this.railway.reset();
     this.railway.setPeriod(mods.trainPeriod);
+    // 跳ね橋：ふだんは順路のバスが近づいたときに上がる（暴走モードでは勝手に上がり下がりする）
+    this.drawbridge.reset(mode === 'rampage' ? 12 : Infinity);
+    this.drawbridge.auto = mode === 'rampage';
     this.bus.tuning = { brake: mods.brakeMult, speed: mods.speedMult, accel: mods.accelMult };
     const detour = this._applySchedule(new Set(closures.flatMap((c) => c.seg.tiles)));
     if (intro) courseSchedule(this.stops, course).forEach((t, k) => (this.stops[course[k]].scheduled = t));
@@ -704,6 +750,16 @@ export class Game {
       lastTick: -1,
       unlocked: [],
       recorder: new GhostRecorder(),
+      rnd,
+      seed,
+      vs,
+      bridgeArmed: true,
+      bridgeShift: 0,
+      jump: null,
+      jumps: 0,
+      bestJump: 0,
+      splashT: 0,
+      bridgeJumps: 0,
     };
     // 区間ごとの想定走行時間（巻きボーナス用。通行止めの遠回りも含める）
     course.forEach((i, k) => {
@@ -722,6 +778,15 @@ export class Game {
       }
     }
     this.police.stop();
+    // 天気と時間帯（入門コースは晴れ。日替わりは全員同じ）
+    const wq = this.debug.weather;
+    let weather = wq && WEATHERS[wq] ? wq : mods.weather || (intro ? 'day' : ROUTE.weather ? ROUTE.weather[Math.floor(rnd() * ROUTE.weather.length)] : pickWeather(rnd));
+    if (vs && WEATHERS[vs.w]) weather = vs.w;
+    this.run.weather = weather;
+    this.atmo.set(weather, this.q.fogFar);
+    const wg = weatherGrip(weather);
+    this.bus.tuning.grip = wg.grip;
+    this.bus.tuning.brake *= wg.brake;
     this.passengers.populate(this.stops, this.run.stops.map((x) => x.base));
     for (const sp of this.run.specials) {
       const colors = { vip: '#151515', school: '#1d2a5c', thrill: '#ff3d9a' };
@@ -732,7 +797,8 @@ export class Game {
     this.rival.blocked = this.run.blocked;
     this._updateHurryMarkers();
     this.effects.clear();
-    this.ghost.setData(mode === 'normal' && this.settings.ghost !== false ? loadGhost() : null);
+    if (vs) this.ghost.setData(challengeGhost(vs), { name: vs.n || '挑戦者' });
+    else this.ghost.setData(mode === 'normal' && this.settings.ghost !== false ? loadGhost(ROUTE.id) : null);
     this.bus.setOnboard(0, RULES.capacity);
     // デバッグ: 途中の停留所から開始
     const from = this.debug.startStop | 0;
@@ -910,15 +976,21 @@ export class Game {
     const allStops = reason === 'clear' && run.stops.every((s) => s.status === 'done' || s.status === 'off');
     const ledger = run.ledger;
     const damage = ledger.total((it) => ['cone', 'sign', 'guardrail', 'car'].includes(it.kind));
-    const other = ledger.total((it) => ['reset', 'impact', 'brake', 'crossing', 'train', 'vip', 'police'].includes(it.kind));
+    const other = ledger.total((it) => ['reset', 'impact', 'brake', 'crossing', 'train', 'vip', 'police', 'splash'].includes(it.kind));
     const score = run.rampage
       ? { total: run.rampage.points, fare: 0, onTimeBonus: 0, skillBonus: 0, tips: 0, allStopsBonus: 0, damage: 0, other: 0 }
       : computeScore({ fare: run.fare, onTimeBonus: run.bonus, skillBonus: run.skill, makiBonus: run.maki, tips: run.tips, allStops, damage, other });
-    const rank = rankFor(score.total, run.rampage ? RAMPAGE.ranks : run.mode === 'intro' ? INTRO.ranks : undefined);
+    // 本線以外の路線は短いので、ランクの基準も路線に合わせる
+    const routeRanks = ROUTE.rankScale !== 1 ? RANKS.map((x) => ({ ...x, min: Math.round((x.min * ROUTE.rankScale) / 1000) * 1000 })) : undefined;
+    const rank = rankFor(score.total, run.rampage ? RAMPAGE.ranks : run.mode === 'intro' ? INTRO.ranks : routeRanks);
     const result = {
       reason,
       mode: run.mode,
       modeLabel: MODES[run.mode].label,
+      route: ROUTE.id,
+      routeName: ROUTE.name,
+      // 自己ベストは路線ごと
+      bestKey: ROUTE.id === 'main' ? run.mode : `${run.mode}:${ROUTE.id}`,
       daily: run.daily ? { key: run.daily.key, picks: run.daily.picks.map((p) => ({ icon: p.icon, name: p.name })) } : null,
       rampage: run.rampage ? { ...run.rampage } : null,
       maxCombo: run.maxCombo,
@@ -966,7 +1038,13 @@ export class Game {
         train: ledger.count('train'),
         vip: ledger.count('vip'),
         police: ledger.count('police'),
+        splash: ledger.count('splash'),
       },
+      splashFine: ledger.total((it) => it.kind === 'splash'),
+      jumps: run.jumps,
+      bestJump: Math.round(run.bestJump),
+      bridgeJumps: run.bridgeJumps,
+      weather: run.weather,
       vipFine: ledger.total((it) => it.kind === 'vip'),
       policeFine: ledger.total((it) => it.kind === 'police'),
       damageByKind: {
@@ -979,10 +1057,36 @@ export class Game {
       time: run.t,
       maxSpeedKmh: Math.round(run.maxSpeed * 3.6),
     };
+    // ゴースト対戦の結果
+    if (run.vs) {
+      result.vs = { name: run.vs.n || '挑戦者', score: run.vs.sc, rank: run.vs.rk, win: result.total > run.vs.sc, diff: result.total - run.vs.sc };
+      if (result.vs.win) this._unlock('vswin', false);
+    }
+    // この走りを挑戦状にする（通常運行・日替わり。名前はあとから URL に足す）
+    this.lastVsCode = null;
+    if ((run.mode === 'normal' || run.mode === 'daily') && run.recorder.data.length > 30) {
+      const meta = {
+        r: ROUTE.id,
+        m: run.mode,
+        s: run.seed,
+        d: run.daily ? run.daily.key : undefined,
+        w: run.weather,
+        sc: result.total,
+        rk: result.rank,
+        t: Math.round(run.t * 10) / 10,
+        a: run.stops.map((st) => (st.arrival != null ? Math.round(st.arrival * 10) / 10 : null)),
+      };
+      encodeChallenge(meta, thinGhost(run.recorder.data)).then((code) => {
+        if (this.lastResult === result) {
+          this.lastVsCode = code;
+          this.ui.vsReady && this.ui.vsReady(true);
+        }
+      });
+    }
     // 自己ベストならゴーストを保存（通常運行のみ。storage 側でベスト判定する前に比較）
-    const prevBest = loadBest(run.mode, run.daily && run.daily.key);
+    const prevBest = loadBest(result.bestKey, run.daily && run.daily.key);
     result.isBest = !prevBest || result.total > prevBest.total;
-    if (result.isBest && !this.autopilot && run.mode === 'normal') run.recorder.save(result.total);
+    if (result.isBest && !this.autopilot && run.mode === 'normal' && !run.vs) run.recorder.save(result.total, ROUTE.id);
     if (run.rampage && run.rampage.points >= 100000) this._unlock('rampage', false);
     if (run.mode === 'daily' && reason === 'clear') this._unlock('daily', false);
     // 実績
@@ -1203,10 +1307,15 @@ export class Game {
     this._updateCamera(realDt, pose);
     this._updateMarker(dt);
     this.sky.update(this.camera);
+    const so = this.atmo.sunOffset || [-60, 110, 40];
     if (this.q.shadows) {
-      this.sun.position.set(pose.x - 60, 110, pose.z + 40);
+      this.sun.position.set(pose.x + so[0], so[1], pose.z + so[2]);
       this.sun.target.position.set(pose.x, 0, pose.z);
     }
+    const rb = this.rival.state !== 'off' ? this.rival.bus : null;
+    const pc = this.police.group.visible ? { x: this.police.x, y: this.police.y, z: this.police.z, h: this.police.h, len: 4.8, wid: 1.8, hy: 0.65 } : null;
+    this.atmo.update(this.state === 'paused' ? 0 : dt, this.camera, this.bus, this.traffic.cars, [rb && { x: rb.x, y: rb.gy || 0, z: rb.z, h: rb.h }, pc]);
+    this._updateThunder(dt);
     if (this.run && (this.state === 'playing' || this.state === 'countdown' || this.state === 'paused')) this._updateHud();
     this.renderer.render(this.scene, this.camera);
     if (this.clips && this.clips.active) this.clips.frame(this.renderer.domElement, performance.now() / 1000);
@@ -1247,6 +1356,7 @@ export class Game {
     else this.bus.boosting = false;
 
     this.railway.update(dt);
+    this.drawbridge.update(dt);
     const trainBoxes = this.railway.boxes();
     const rivalOn = run && this.rival.state !== 'off';
     const env = {
@@ -1280,7 +1390,8 @@ export class Game {
       if (n !== run.lastCount && n >= 0) {
         run.lastCount = n;
         if (n > 0) {
-          this.hud.big(String(n), '発車準備', 0.9, 'count');
+          const w = WEATHERS[run.weather] || WEATHERS.day;
+          this.hud.big(String(n), run.weather && run.weather !== 'day' ? `${w.icon} ${w.label}${w.note ? '：' + w.note : ''}` : '発車準備', 0.9, 'count');
         } else {
           if (run.rampage) this.hud.big('暴走開始！', '違う物を続けて壊すと倍率アップ', 1.6, 'go');
           else this.hud.big('発車オーライ！', `${run.course.indexOf(run.next) + 1}番 ${this.stops[run.next].name} へ`, 1.4, 'go');
@@ -1300,7 +1411,7 @@ export class Game {
     const bus = this.bus;
     const skidding = (bus.slip > 2.6 && bus.speed > 4) || (bus.decel > 9.5 && bus.speed > 5) || (bus.handbrake && bus.speed > 4) || bus.drifting;
     this.audio.updateEngine(bus.speed, input.throttle, skidding ? Math.min(1, bus.speed / 12) : 0);
-    this.audio.updateRail(this.railway.nearestWarn(bus.x, bus.z), this.railway.nearestTrain(bus.x, bus.z));
+    this.audio.updateRail(Math.min(this.railway.nearestWarn(bus.x, bus.z), this.drawbridge.bellDist(bus.x, bus.z)), this.railway.nearestTrain(bus.x, bus.z));
     run.recorder.sample(dt, bus.x, bus.z, bus.h);
 
     // 衝撃で乗客転倒
@@ -1341,6 +1452,8 @@ export class Game {
 
     this._updateDrivingFx(dt, input, skidding);
     this._updateCrossing(dt);
+    this._updateBridge(dt);
+    this._updateJump(dt);
     if (run.rampage) this._updateRampage(dt);
     else {
       this._updateStops(dt);
@@ -1388,6 +1501,182 @@ export class Game {
     }
     // 鳴っている踏切に近づいたらヒント
     if (this.railway.nearestWarn(bus.x, bus.z) < 45) this._hint('crossing');
+  }
+
+  // ---------------- 天気 ----------------
+  /** 雨の夜はときどき雷（空が光って、少しあとにゴロゴロ） */
+  _updateThunder(dt) {
+    const a = this.atmo;
+    const run = this.run;
+    const on = !!run && this.state === 'playing' && a.rainy;
+    this.audio.updateRain(on ? 1 : 0);
+    if (!on) {
+      if (this._flash) {
+        this._flash = 0;
+        a.set(a.id, this.q.fogFar);
+      }
+      return;
+    }
+    if (a.dark > 0.5) {
+      this._thunderT = (this._thunderT ?? 8 + Math.random() * 10) - dt;
+      if (this._thunderT <= 0) {
+        this._thunderT = 14 + Math.random() * 18;
+        this._flash = 0.35;
+        this.audio.play('thunder', { volume: 0.7, delay: 0.5 + Math.random() * 1.2 });
+      }
+    }
+    if (this._flash > 0) {
+      this._flash -= dt;
+      const k = this._flash > 0.22 || (this._flash > 0.06 && this._flash < 0.12) ? 1 : 0;
+      this.hemi.intensity = a.baseHemi + k * 2.2;
+      if (this._flash <= 0) this.hemi.intensity = a.baseHemi;
+    }
+  }
+
+  // ---------------- 跳ね橋 ----------------
+  _updateBridge(dt) {
+    const run = this.run;
+    const bus = this.bus;
+    const db = this.drawbridge;
+    const cx = (BRIDGE.x0 + BRIDGE.x1) / 2, cz = (BRIDGE.z0 + BRIDGE.z1) / 2;
+    const d = Math.hypot(bus.x - cx, bus.z - cz);
+    if (d > 230) run.bridgeArmed = true;
+    // 順路が跳ね橋を渡るとき、バスが近づくと鐘が鳴って橋が上がる（待つか、回り道か、飛ぶか）
+    if (!run.rampage && run.bridgeArmed && db.phase === 'down' && d < 200 && d > 85 && this._route) {
+      let along = 0, hit = false;
+      for (let i = 1; i < this._route.length; i++) {
+        const p = this._route[i], q = this._route[i - 1];
+        along += Math.hypot(p.x - q.x, p.z - q.z);
+        if (p.x > BRIDGE.x0 && p.x < BRIDGE.x1 && p.z > BRIDGE.z0 - 6 && p.z < BRIDGE.z1 + 6) {
+          hit = true;
+          break;
+        }
+      }
+      if (hit) {
+        run.bridgeArmed = false;
+        if (run.rnd() < (run.mods.bridge ?? 0.7)) {
+          db.raise();
+          // 運行調整：待っても遅れにならないよう、ここから先の時刻表を後ろへずらす（飛べばそのぶん巻ける）
+          const eta = along / RULES.scheduleSpeed;
+          const shift = Math.max(0, Math.min(20, Math.round(db.closeSec + 3.5 - eta)));
+          if (shift > 0) {
+            const k0 = run.course.indexOf(run.next);
+            for (let k = Math.max(0, k0); k < run.course.length; k++) this.stops[run.course[k]].scheduled += shift;
+            if (run.stops[run.next]) run.stops[run.next].legPlan = (run.stops[run.next].legPlan || 0) + shift;
+            run.limit += shift;
+            run.bridgeShift += shift;
+          }
+          this.hud.toast(`跳ね橋が上がります！ 待つか、飛ぶか！（運行調整 +${shift}秒）`, 'warn');
+          this.hud.big('跳ね橋が上がる！', '止まって待つ？ 限界突破で飛ぶ？', 1.8, 'warn');
+          this._hint('bridge');
+        }
+      }
+    }
+    // 遮断機を突破して上がりかけの橋へ（罰金はなし。手配度は上がる）
+    const inGate = bus.x > BRIDGE.x0 - 1 && bus.x < BRIDGE.x1 + 1 && bus.z > BRIDGE.gateN && bus.z < BRIDGE.gateS;
+    if (inGate && !run.inBridge && db.closed && !run.rampage) {
+      this._heat(POLICE.crossing);
+      this._floatWorld(bus.x, 3, bus.z, '遮断機突破！', 'fine big');
+      this.audio.play('sign', { volume: 0.8 });
+    }
+    run.inBridge = inGate;
+    // 川に落ちた
+    if (bus.splash && !(run.splashT > 0)) this._onSplash();
+    if (run.splashT > 0) {
+      run.splashT -= dt;
+      if (run.splashT <= 0) this._afterSplash();
+    }
+  }
+
+  _onSplash() {
+    const run = this.run;
+    const bus = this.bus;
+    run.splashT = 1.3;
+    run.splashFrom = bus.vz > 0 ? 'N' : 'S';
+    run.jump = null;
+    for (let k = 0; k < 4; k++) this.effects.splash(bus.x + (Math.random() - 0.5) * 4, bus.z + (k - 1.5) * 3);
+    this.audio.play('splash', { volume: 1 });
+    this.cam.shake = Math.max(this.cam.shake, 0.9);
+    this._voice('splash', 1, true);
+    this._unlock('dobon');
+    this._highlight('跳ね橋から川へドボン', 80, 3.5, 0.4, 'splash');
+    if (run.rampage) {
+      this._rampageHit(4000, '川へダイブ', bus.x, bus.z, 'splash');
+      return;
+    }
+    const amt = 3000 * run.mods.fineMult;
+    run.ledger.chargeEvent('splash', amt, '川へ転落', run.t);
+    this._rough('crash');
+    this.hud.big('ドボン！', `川に落ちた −¥${amt.toLocaleString()}`, 1.6, 'bad');
+  }
+
+  /** 川から引き上げて、来た側の遮断機の手前に戻す */
+  _afterSplash() {
+    const run = this.run;
+    const fromN = run.splashFrom === 'N';
+    const x = fromN ? 308 : 300, z = fromN ? BRIDGE.gateN - 10 : BRIDGE.gateS + 10;
+    this.bus.reset(x, z, fromN ? 0 : Math.PI);
+    this.bus.load = run.onboard / RULES.capacity;
+    this.audio.play('reset');
+    this.effects.dust(x, z, 8, ['#ffffff', '#cfe9ff']);
+    this._camSnap = true;
+  }
+
+  // ---------------- ジャンプ ----------------
+  _updateJump() {
+    const run = this.run;
+    const bus = this.bus;
+    if (bus.takeoff) {
+      bus.takeoff = false;
+      const db = this.drawbridge;
+      const onBridge = bus.x > BRIDGE.x0 - 1 && bus.x < BRIDGE.x1 + 1 && bus.z > BRIDGE.z0 - 1 && bus.z < BRIDGE.z1 + 1 && db.angle > 0.08;
+      run.jump = { t0: run.t, x0: bus.x, z0: bus.z, peak: bus.alt, bridge: onBridge, fromN: bus.vz > 0 };
+      this.audio.play('boost_ready', { volume: 0.5 });
+      if (onBridge) this.slowmo = 0.7;
+    }
+    const j = run.jump;
+    if (!j) return;
+    j.peak = Math.max(j.peak, bus.alt);
+    if (bus.airborne) return;
+    // 着地
+    run.jump = null;
+    const air = run.t - j.t0;
+    const dist = Math.hypot(bus.x - j.x0, bus.z - j.z0);
+    if (air < 0.35) return;
+    run.jumps++;
+    run.bestJump = Math.max(run.bestJump, dist);
+    this.cam.shake = Math.max(this.cam.shake, Math.min(0.9, (bus.landing || 0) * 0.05));
+    this.cam.punch = Math.max(this.cam.punch || 0, 0.5);
+    this.effects.dust(bus.x, bus.z, 10, ['#d9d2c3', '#c2b8a6']);
+    this.audio.play('wall', { volume: Math.min(1, 0.3 + (bus.landing || 0) * 0.04) });
+    if (j.bridge) {
+      // 跳ね橋を飛び越えた（向こう側に着地）
+      const across = j.fromN ? bus.z > BRIDGE.z0 + BRIDGE.leaf * 0.9 : bus.z < BRIDGE.z1 - BRIDGE.leaf * 0.9;
+      if (across) {
+        run.bridgeJumps++;
+        const amt = run.rampage ? 0 : 5000 * (run.mods.jumpMult || 1);
+        if (run.rampage) this._rampageHit(8000, '跳ね橋ジャンプ', bus.x, bus.z, 'bridge');
+        else {
+          run.skill += amt;
+          this.hud.big('跳ね橋ジャンプ！', `${dist.toFixed(0)}m 飛んだ +¥${amt.toLocaleString()}`, 1.8, 'go');
+        }
+        this.audio.play('combo', { volume: 0.9 });
+        this._unlock('bridge');
+        this._highlight('跳ね橋ジャンプ', 95, 3.5, 0.2, 'bridge');
+        if (this.police.state === 'chase' && Math.hypot(this.police.x - bus.x, this.police.z - bus.z) > 30) run.bridgeEscape = run.t;
+        return;
+      }
+    }
+    if (dist >= 12) {
+      const amt = run.rampage ? 0 : Math.min(3000, Math.round((dist * 40) / 100) * 100) * (run.mods.jumpMult || 1);
+      if (run.rampage) this._rampageHit(Math.round(dist * 80), 'ジャンプ', bus.x, bus.z, 'jump');
+      else if (amt > 0) {
+        run.skill += amt;
+        this._floatWorld(bus.x, 4, bus.z, `ジャンプ ${dist.toFixed(0)}m +¥${amt.toLocaleString()}`, 'fare big');
+      }
+      if (dist >= 30) this._unlock('jump');
+      if (dist >= 22) this._highlight('大ジャンプ', 70, 3, 0.2, 'jump');
+    }
   }
 
   /** 電車にはねられた：バスが横転しながら吹っ飛ぶ */
@@ -1645,6 +1934,12 @@ export class Game {
     });
     st.result = res;
     st.arrival = run.t;
+    // ゴースト対戦：相手との差
+    if (run.vs && run.vs.a && run.vs.a[i] != null) {
+      const diff = run.t - run.vs.a[i];
+      run.vsLast = diff;
+      setTimeout(() => this.run === run && this.hud.toast(`VS ${run.vs.n || '挑戦者'}：${diff <= 0 ? `${Math.abs(diff).toFixed(1)}秒リード！` : `${diff.toFixed(1)}秒遅れ…`}`, diff <= 0 ? 'good' : 'warn'), 900);
+    }
     st.status = 'serving';
     st.boarded = 0;
     st.elapsed = 0;
@@ -1968,6 +2263,10 @@ export class Game {
       const e = bus.exhaustPos();
       this.effects.exhaust(e.x, e.y, e.z, -Math.sin(bus.h) * 1.5, -Math.cos(bus.h) * 1.5);
     }
+    // 雨の日はタイヤから水しぶき
+    if (this.atmo.rainy && bus.speed > 7 && !bus.airborne && Math.random() < dt * (3 + bus.speed * 0.5)) {
+      for (const w of bus.rearWheels()) this.effects.puffs_(w.x, w.y + 0.15, w.z, 1, ['#eef3f7', '#dfe8ef', '#ffffff'], { spread: 0.25, rise: 0.5, size: [0.1, 0.2], grow: 3, life: [0.22, 0.4], vx: bus.vx * 0.2, vz: bus.vz * 0.2, drag: 4 });
+    }
     // 電車にはねられたバスの煙
     if (run.smokeT > 0) {
       run.smokeT -= dt;
@@ -2037,7 +2336,7 @@ export class Game {
     if (!m.group.visible) return;
     const t = this.time;
     m.zoneMat.opacity = 0.22 + Math.sin(t * 4) * 0.08;
-    m.arrow.position.y = 6.5 + Math.sin(t * 3) * 0.6;
+    m.arrow.position.y = 6.5 + (m.baseY || 0) + Math.sin(t * 3) * 0.6;
     m.arrow.rotation.y += dt * 2;
     // 近づいたら停留所名の札は消す（画面上部の時計と重ならないように）
     const lp = m.label.position;
@@ -2305,6 +2604,7 @@ export class Game {
     // 建物にめり込まないように手前へ
     for (let d = 2; d <= dist; d += 1) {
       const px = pose.x - fx * d, pz = pose.z - fz * d;
+      if (px > 476) continue; // 峠（山の斜面）は下で高さだけ見る
       const tc = Math.floor(px / TILE), tr = Math.floor(pz / TILE);
       const rect = solidRectForTile(tc, tr);
       if (rect && px > rect.x0 - 0.5 && px < rect.x1 + 0.5 && pz > rect.z0 - 0.5 && pz < rect.z1 + 0.5) {
@@ -2327,15 +2627,22 @@ export class Game {
         }
       }
     }
-    const want = new THREE.Vector3(pose.x - fx * dist, height + this.bus.lift + this.bus.air * 0.7, pose.z - fz * dist);
-    const look = new THREE.Vector3(pose.x + fx * (5 + 2 * K), 1.8 - 1.2 * K, pose.z + fz * (5 + 2 * K));
+    // ジャンプ台・跳ね橋の上では地面の高さについていく（川に落ちたときは水面より下へは潜らない）
+    const gy = Math.max(-1.2, this.bus.gy);
+    const want = new THREE.Vector3(pose.x - fx * dist, height + this.bus.lift + gy + this.bus.air * 0.7, pose.z - fz * dist);
+    // 峠：カメラが山肌に埋まらないように
+    if (want.x > 470 && want.z < 245) want.y = Math.max(want.y, groundAt(want.x, want.z) + 3.2);
+    const look = new THREE.Vector3(pose.x + fx * (5 + 2 * K), 1.8 - 1.2 * K + gy + this.bus.air * 0.6, pose.z + fz * (5 + 2 * K));
     if (this._camSnap) {
       c.pos.copy(want);
       c.look.copy(look);
       this._camSnap = false;
     } else {
       const k = 1 - Math.exp(-dt * 5.5);
+      const py = c.pos.y;
       c.pos.lerp(want, k);
+      // 高さは速めについていく（ジャンプで飛び上がったバスを下から見上げないように）
+      c.pos.y = py + (want.y - py) * (1 - Math.exp(-dt * (this.bus.airborne || Math.abs(this.bus.gy) > 0.3 ? 9 : 5.5)));
       c.look.lerp(look, 1 - Math.exp(-dt * 9));
     }
     cam.position.copy(c.pos);

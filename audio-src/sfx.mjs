@@ -83,6 +83,24 @@ export const SFX = {
     ],
     fx: [HP(200), { type: 'reverb', size: 0.9, decay: 1, mix: 0.15 }],
   },
+  jump: {
+    // ジャンプ台から飛び出す（ビュオッ）
+    layers: [
+      { src: 'noise', width: 0.7, filter: { type: 'bp', freq: [[0, 600], [0.45, 3200, 'exp']], q: 1.4 }, amp: { a: 0.02, h: 0.15, d: 0.35 }, gain: -3 },
+      { src: 'sine', freq: [[0, 330], [0.4, 990, 'exp']], amp: { a: 0.01, h: 0.12, d: 0.25 }, gain: -12 },
+    ],
+    fx: [HP(220), { type: 'reverb', size: 0.8, decay: 0.8, mix: 0.12 }],
+  },
+  thunder: {
+    // 雷（遠くでゴロゴロ…と、近くのバリバリッ。低音は出しすぎない）
+    layers: [
+      { src: 'crackle', density: 90, filter: { type: 'hp', freq: 1800 }, len: 0.5, amp: [[0, 1], [0.5, 0]], gain: -6 },
+      { src: 'noise', width: 0.9, filter: { type: 'lp', freq: [[0, 2600], [2.2, 380, 'exp']] }, amp: { a: 0.01, h: 0.3, d: 2.0 }, gain: -2 },
+      { at: 0.4, src: 'noise', width: 0.9, filter: { type: 'lp', freq: 700 }, amp: [[0, 0], [0.3, 0.8], [0.6, 0.4], [0.9, 0.7], [1.8, 0]], gain: -6 },
+    ],
+    fx: [HP(150), SHELF(-6, 240), { type: 'reverb', size: 1.4, decay: 2.2, mix: 0.28 }],
+    loudCap: -12,
+  },
   fall: { preset: 'zuko', fx: [HP(160)] }, // 乗客転倒
   reset: { preset: 'warp', length: 0.7 },
   horn: {
@@ -214,6 +232,21 @@ export const LOOPS = {
         { src: 'noise', len: 2.4, filter: { type: 'bp', freq: 900, q: 0.8 }, amp: [[0, 1], [2.4, 1]], gain: -20 },
       ],
       fx: [HP(130), { type: 'eq', bands: [{ type: 'peak', freq: 520, gain: 5, q: 0.9 }, { type: 'peak', freq: 1100, gain: 3, q: 1 }] }, { type: 'tremolo', rate: 27.5, depth: 0.35 }],
+      fadeOut: 0,
+    },
+  },
+  rain: {
+    // 雨音（サーッという音と、ぱらぱらと当たる粒）
+    loopSec: 2.0,
+    def: {
+      length: 2.4,
+      normalize: -6,
+      layers: [
+        { src: 'noise', width: 0.9, len: 2.4, filter: { type: 'bp', freq: 3800, q: 0.5 }, amp: [[0, 1], [2.4, 1]], gain: -4 },
+        { src: 'noise', width: 0.8, len: 2.4, filter: { type: 'bp', freq: 1200, q: 0.7 }, amp: [[0, 1], [2.4, 1]], gain: -14 },
+        { src: 'crackle', density: 60, filter: { type: 'bp', freq: 2600, q: 1.2 }, len: 2.4, amp: [[0, 1], [2.4, 1]], gain: -10 },
+      ],
+      fx: [HP(500), { type: 'reverb', size: 0.6, decay: 0.6, mix: 0.1 }],
       fadeOut: 0,
     },
   },

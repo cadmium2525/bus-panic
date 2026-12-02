@@ -1,30 +1,14 @@
-// 停留所データ（固定ルート15か所）と時刻表
+// 停留所データ（路線ごと）と時刻表
 import { TILE, tileCenter, shortestPath, drivePath, RAIL } from '../world/map.js';
 import { buildSchedule, dwellTime } from './rules.js';
 import { RULES } from '../config.js';
 
-// c,r: 停留所のある車線タイル / curb: 歩道側の方角 / wait: 初期待機人数 / off: 降車人数
-// 左側通行で U ターンせずに回れる順路。工場前・南町・新町の 3 区間は、路地を抜けると本線より大きく短縮できる
-export const STOP_DEFS = [
-  { name: '限界営業所前', kana: 'げんかいえいぎょうしょまえ', c: 9, r: 4, curb: 'S', wait: 6, off: 0 },
-  { name: '銀座商店街', kana: 'ぎんざしょうてんがい', c: 4, r: 9, curb: 'E', wait: 14, off: 2 },
-  { name: '市役所前', kana: 'しやくしょまえ', c: 4, r: 21, curb: 'E', wait: 13, off: 6 },
-  { name: '限界小学校前', kana: 'げんかいしょうがっこうまえ', c: 29, r: 27, curb: 'N', wait: 9, off: 5 },
-  { name: '工場前', kana: 'こうじょうまえ', c: 43, r: 18, curb: 'S', wait: 12, off: 7 },
-  { name: '北町二丁目', kana: 'きたまちにちょうめ', c: 37, r: 11, curb: 'W', wait: 11, off: 6 },
-  { name: '稲荷神社前', kana: 'いなりじんじゃまえ', c: 46, r: 3, curb: 'N', wait: 10, off: 6 },
-  { name: '東町一丁目', kana: 'ひがしまちいっちょうめ', c: 55, r: 11, curb: 'E', wait: 8, off: 6 },
-  { name: '市民病院前', kana: 'しみんびょういんまえ', c: 38, r: 37, curb: 'E', wait: 15, off: 14 },
-  { name: '南町', kana: 'みなみまち', c: 33, r: 54, curb: 'N', wait: 10, off: 9 },
-  { name: '東町', kana: 'ひがしまち', c: 54, r: 46, curb: 'W', wait: 9, off: 8 },
-  { name: '図書館前', kana: 'としょかんまえ', c: 24, r: 42, curb: 'S', wait: 12, off: 10 },
-  { name: '団地中央', kana: 'だんちちゅうおう', c: 4, r: 46, curb: 'E', wait: 16, off: 9 },
-  { name: '新町', kana: 'しんまち', c: 28, r: 41, curb: 'N', wait: 10, off: 10 },
-  { name: '限界駅（終点）', kana: 'げんかいえき', c: 46, r: 45, curb: 'N', wait: 0, off: 999, terminal: true },
-];
+import { ROUTE, ROUTES } from './routes.js';
 
-// 営業所の前（東行き車線の 1 本南＝西行き車線）から西向きに出発
-export const START = { c: 13, r: 4, x: 13 * TILE + 4, z: 4.5 * TILE, heading: -Math.PI / 2 };
+// 今の路線の停留所と出発地点（路線は URL で選ぶ。routes.js）
+export const STOP_DEFS = ROUTE.stops;
+export const START = ROUTE.start;
+export { ROUTE, ROUTES };
 
 const DIRS = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] };
 
@@ -95,15 +79,15 @@ export function approachPath(from, stop, allowAlley = false, blocked = null, sta
   );
 }
 
-/** 停留所を出るときの向き（最初は営業所から東向き） */
-export function departDir(prevStop) {
-  return prevStop && prevStop.curb && !prevStop.terminal ? TRAVEL[prevStop.curb] : headingDir(START.heading);
+/** 停留所を出るときの向き（最初は出発地点の向き） */
+export function departDir(prevStop, start = START) {
+  return prevStop && prevStop.curb && !prevStop.terminal ? TRAVEL[prevStop.curb] : headingDir(start.heading);
 }
 
-/** 区間の経路（前の停留所 → 次の停留所。幹線のみ） */
-export function legPath(prevStop, stop, blocked = null, allowAlley = false) {
-  const from = prevStop ? { c: prevStop.c, r: prevStop.r } : { c: START.c, r: START.r };
-  return approachPath(from, stop, allowAlley, blocked, departDir(prevStop));
+/** 区間の経路（前の停留所 → 次の停留所。幹線のみ）。最初の区間は出発地点から */
+export function legPath(prevStop, stop, blocked = null, allowAlley = false, start = START) {
+  const from = prevStop ? { c: prevStop.c, r: prevStop.r } : { c: start.c, r: start.r };
+  return approachPath(from, stop, allowAlley, blocked, departDir(prevStop, start));
 }
 
 /** 時刻表用の区間の走行時間（停車時間・踏切待ちを除く）。自動運転の実測（3.1 秒 + 距離 ÷ 13.5m/s + 曲がり 1.2 秒）より少し遅い人を想定 */
@@ -148,11 +132,11 @@ export function courseSchedule(stops, course) {
   return buildSchedule(legs, { dwells: course.map((i) => scheduleDwell(stops[i])) });
 }
 
-export function createStops() {
+export function createStops(defs = STOP_DEFS, start = START) {
   // 区間ごとの所要時間（距離 ÷ 想定速度 ＋ 曲がり角 ＋ 踏切待ち）と停車時間を足して時刻表を作る
-  const legs = STOP_DEFS.map((s, i) => legSeconds(legPath(STOP_DEFS[i - 1], s), s));
-  const sched = buildSchedule(legs, { dwells: STOP_DEFS.map(scheduleDwell) });
-  return STOP_DEFS.map((def, i) => ({
+  const legs = defs.map((s, i) => legSeconds(legPath(defs[i - 1], s, null, false, start), s));
+  const sched = buildSchedule(legs, { dwells: defs.map(scheduleDwell) });
+  return defs.map((def, i) => ({
     index: i,
     ...def,
     ...geometry(def),

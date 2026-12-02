@@ -17,9 +17,9 @@ export class GhostRecorder {
       this.data.push(Math.round(x * 10), Math.round(z * 10), Math.round(h * 1000));
     }
   }
-  save(total) {
+  save(total, route = 'main') {
     try {
-      window.localStorage.setItem(KEY, JSON.stringify({ v: 1, step: STEP, total, d: this.data }));
+      window.localStorage.setItem(keyFor(route), JSON.stringify({ v: 1, step: STEP, total, d: this.data }));
       return true;
     } catch (_) {
       return false;
@@ -27,9 +27,12 @@ export class GhostRecorder {
   }
 }
 
-export function loadGhost() {
+/** 自己ベストのゴーストは路線ごと（本線は前からのキーのまま） */
+const keyFor = (route) => (route && route !== 'main' ? `${KEY}:${route}` : KEY);
+
+export function loadGhost(route = 'main') {
   try {
-    const g = JSON.parse(window.localStorage.getItem(KEY) || 'null');
+    const g = JSON.parse(window.localStorage.getItem(keyFor(route)) || 'null');
     if (!g || !Array.isArray(g.d) || g.d.length < 6) return null;
     return g;
   } catch (_) {
@@ -68,9 +71,18 @@ export class GhostBus {
     this.group = g;
     this.data = null;
   }
-  setData(ghost) {
+  /** 再生するゴースト。opts.name を渡すと対戦相手のゴースト（オレンジ・名前つき） */
+  setData(ghost, opts = {}) {
     this.data = ghost;
     this.group.visible = false;
+    const key = opts.name ? 'vs:' + opts.name : 'self';
+    if (key !== this._key) {
+      this._key = key;
+      const vs = !!opts.name;
+      this.mat.color.setHex(vs ? 0xff9a3c : 0x7fd8ff);
+      this.label.material.map = labelTexture(vs ? ['VS', opts.name] : ['GHOST', '自己ベスト'], { accent: vs ? '#ffb070' : '#7fd8ff' });
+      this.label.material.needsUpdate = true;
+    }
   }
   /** 経過時間 t（秒）の位置へ */
   update(t, show, bx = 0, bz = 0) {

@@ -2,11 +2,15 @@
 import * as THREE from 'three';
 import { MeshBuilder } from './meshBuilder.js';
 import {
-  TILE, N, T, SIDEWALK, tileAt, zoneAt, isMainType, isDrivableType, solidRectForTile,
+  TILE, N, CITY_N, T, SIDEWALK, tileAt, zoneAt, isMainType, isDrivableType, solidRectForTile,
   H_ROADS, V_ROADS, ALLEYS, RAIL,
 } from './map.js';
 import * as TX from './textures.js';
 import { legPath } from '../game/stops.js';
+import { RAMPS, nearRamp } from './terrain.js';
+
+// 跳ね橋になる部分（C 通りの川の上）。道路面は entities/drawbridge.js の橋桁が描く
+const isDrawTile = (c, r) => c >= 37 && c <= 38 && r >= 30 && r <= 33;
 
 const SW_H = 0.15; // 歩道の高さ
 const WATER_Y = -1.8;
@@ -39,9 +43,10 @@ export const isIntersection = (c, r) => tileAt(c, r) === T.ROAD && isH(r) && isV
 function zoneRects() {
   const used = new Uint8Array(N * N);
   const out = [];
-  const ok = (c, r, z) => c >= 0 && r >= 0 && c < N && r < N && !used[r * N + c] && tileAt(c, r) === T.SOLID && zoneAt(c, r) === z;
-  for (let r = 0; r < N; r++) {
-    for (let c = 0; c < N; c++) {
+  // 街の中（60 x 60）だけ。東の山は mountain.js が作る
+  const ok = (c, r, z) => c >= 0 && r >= 0 && c < CITY_N && r < CITY_N && !used[r * N + c] && tileAt(c, r) === T.SOLID && zoneAt(c, r) === z;
+  for (let r = 0; r < CITY_N; r++) {
+    for (let c = 0; c < CITY_N; c++) {
       if (used[r * N + c] || tileAt(c, r) !== T.SOLID) continue;
       const z = zoneAt(c, r);
       let c1 = c;
@@ -121,14 +126,19 @@ export function buildCity(scene, { decorDensity = 1, stops = [] } = {}) {
   const tmp = new THREE.Color();
 
   const g = B.ground;
-  for (let r = 0; r < N; r++) {
-    for (let c = 0; c < N; c++) {
+  for (let r = 0; r < CITY_N; r++) {
+    for (let c = 0; c < CITY_N; c++) {
       const t = tileAt(c, r);
       const x0 = c * TILE, x1 = x0 + TILE, z0 = r * TILE, z1 = z0 + TILE;
       const jitter = (rnd() - 0.5) * 0.03;
       if (t === T.ROAD || t === T.ALLEY || t === T.PLAZA || t === T.BRIDGE) {
         const base = t === T.ALLEY ? alleyCol : t === T.PLAZA ? plazaCol : asphalt;
         tmp.copy(base).offsetHSL(0, 0, jitter);
+        if (t === T.BRIDGE && isDrawTile(c, r)) {
+          // 跳ね橋の下は水面だけ
+          B.water.quad([x0, WATER_Y, z1], [x1, WATER_Y, z1], [x1, WATER_Y, z0], [x0, WATER_Y, z0], '#3b7fa3');
+          continue;
+        }
         g.quad([x0, 0, z1], [x1, 0, z1], [x1, 0, z0], [x0, 0, z0], tmp);
         if (t === T.BRIDGE) buildBridgeTile(c, r, x0, z0, x1, z1);
         continue;
@@ -248,7 +258,7 @@ export function buildCity(scene, { decorDensity = 1, stops = [] } = {}) {
     const xc = (c0 + 1) * TILE;
     for (let r = 3; r <= 55; r++) {
       const t = tileAt(c0, r);
-      if ((t !== T.ROAD && t !== T.BRIDGE) || isIntersection(c0, r)) continue;
+      if ((t !== T.ROAD && t !== T.BRIDGE) || isIntersection(c0, r) || isDrawTile(c0, r)) continue;
       let za = r * TILE, zb = za + TILE;
       if (isIntersection(c0, r - 1)) za += 5;
       if (isIntersection(c0, r + 1)) zb -= 5;
@@ -734,7 +744,7 @@ export function buildCity(scene, { decorDensity = 1, stops = [] } = {}) {
     for (const tz of RAIL.tracks) wires.push(a, 6.0, tz, b, 6.0, tz);
   }
   const crossings = [];
-  for (let c = 0; c < N; c++) {
+  for (let c = 0; c < CITY_N; c++) {
     const t = tileAt(c, RAIL.rows[0]);
     if (!isDrivableType(t)) continue;
     if (isDrivableType(tileAt(c - 1, RAIL.rows[0]))) continue; // 道路の西端のタイルだけ
@@ -809,8 +819,8 @@ export function buildCity(scene, { decorDensity = 1, stops = [] } = {}) {
 
   // ---------- 壊せる小物の配置 ----------
   const addSpawn = (type, x, z, rot = 0, variant = 0) => {
-    // 停留所のまわりには置かない（ガードレールは寄せて止める車線ぶん広めに切る）
-    if (nearStop(x, z, type === 'guardrail' ? 18 : 13)) return;
+    // 停留所のまわりには置かない（ガードレールは寄せて止める車線ぶん広めに切る）。ジャンプ台の上と前後にも置かない
+    if (nearStop(x, z, type === 'guardrail' ? 18 : 13) || nearRamp(x, z)) return;
     spawns[type].push({ x, z, rot, variant });
   };
 
@@ -834,6 +844,30 @@ export function buildCity(scene, { decorDensity = 1, stops = [] } = {}) {
     for (let x = 22 * TILE + 6; x < 37 * TILE - 6; x += 4) addSpawn('guardrail', x + 2, z, 0);
     const x = 22 * TILE + 0.8;
     for (let zz = 19 * TILE + 6; zz < 27 * TILE - 6; zz += 4) addSpawn('guardrail', x, zz + 2, Math.PI / 2);
+  }
+
+  // ジャンプ台（黄黒しまの坂。どちら向きから走っても飛べる）
+  for (const rp of RAMPS) {
+    const [dx, dz] = rp.dir;
+    const px = -dz, pz = dx; // 横方向
+    const P = (along, lat, y) => [rp.x + dx * along + px * lat, y, rp.z + dz * along + pz * lat];
+    const w = rp.wid / 2, A = rp.up, D = rp.up + rp.down;
+    const strips = 8;
+    for (let k = 0; k < strips; k++) {
+      const a0 = (A * k) / strips, a1 = (A * (k + 1)) / strips;
+      const h0 = (rp.h * a0) / A, h1 = (rp.h * a1) / A;
+      B.plain.quad(P(a0, -w, h0), P(a0, w, h0), P(a1, w, h1), P(a1, -w, h1), k % 2 ? '#1c1c1c' : '#ffd400');
+    }
+    B.plain.quad(P(A, -w, rp.h), P(A, w, rp.h), P(D, w, 0), P(D, -w, 0), '#8a8576');
+    // 側面
+    for (const lat of [-w, w]) {
+      B.plain.quad(P(0, lat, 0), P(A, lat, rp.h), P(A, lat, 0), P(0, lat, 0), '#6e6a60');
+      B.plain.quad(P(A, lat, 0), P(A, lat, rp.h), P(D, lat, 0), P(A, lat, 0), '#6e6a60');
+    }
+    // 「ジャンプ台」の札（入ってくる側に向ける）
+    const sp = P(-1.2, w + 0.7, 0);
+    B.plain.box(sp[0] - 0.06, 0, sp[2] - 0.06, sp[0] + 0.06, 2.2, sp[2] + 0.06, '#777a7e');
+    textPlates.push({ texture: TX.textPlateTexture('ジャンプ台', '#111111', '#ffd400'), x: sp[0], y: 2.5, z: sp[2], w: 2.4, h: 0.7, rotY: Math.atan2(-dx, -dz) });
   }
 
   // 路地ごとの小物
@@ -906,8 +940,8 @@ export function buildCity(scene, { decorDensity = 1, stops = [] } = {}) {
       if ((k + it.c + it.r) % 2 === 0) addSpawn('sign', x, z, 0, 1);
     });
   }
-  for (let r = 0; r < N; r++) {
-    for (let c = 0; c < N; c++) {
+  for (let r = 0; r < CITY_N; r++) {
+    for (let c = 0; c < CITY_N; c++) {
       if (tileAt(c, r) !== T.SOLID) continue;
       const zone = zoneAt(c, r);
       const rect = solidRectForTile(c, r);

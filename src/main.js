@@ -80,6 +80,7 @@ function boot() {
         seed: parseInt(params.get('seed'), 10) || 0,
         fixedFrame: parseFloat(params.get('fixedframe')) || 0,
         startStop: parseInt(params.get('startstop'), 10) || 0,
+        weather: params.get('weather') || null,
         capture: params.has('capture'),
         advanceClock,
       },
@@ -122,6 +123,24 @@ function boot() {
     else if (game.state !== 'paused') audio.resume();
   });
 
+  // ゴースト対戦の挑戦状（?vs=…&n=名前）
+  if (params.get('vs')) {
+    import('./game/challenge.js').then(async (m) => {
+      const ch = await m.decodeChallenge(params.get('vs'));
+      if (ch && !ch.error) ch.n = m.cleanName(params.get('n')) || '名無しの運転手';
+      // ほかの路線の挑戦状なら、その路線で開き直す
+      const here = params.get('route') || 'main';
+      if (ch && !ch.error && (ch.r || 'main') !== here) {
+        const p = new URLSearchParams(location.search);
+        if (ch.r && ch.r !== 'main') p.set('route', ch.r);
+        else p.delete('route');
+        location.replace(location.pathname + '?' + p.toString());
+        return;
+      }
+      game.setChallenge(ch);
+      ui.showChallenge(ch);
+    });
+  }
   if (params.has('autostart')) game.startRun(params.get('mode') || 'normal');
 }
 
