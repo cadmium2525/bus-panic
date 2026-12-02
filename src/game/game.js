@@ -1,6 +1,6 @@
 // ゲーム本体: 描画・ループ・状態遷移・停留所処理・スコア
 import * as THREE from 'three';
-import { RULES, PENALTY, QUALITY, PHYSICS_DT, BUS, RAMPAGE, INTRO, BOOST, DRIFT } from '../config.js';
+import { RULES, PENALTY, QUALITY, PHYSICS_DT, BUS, RAMPAGE, INTRO, BOOST, DRIFT, SPECIAL } from '../config.js';
 import { buildCity } from '../world/city.js';
 import { createSky } from '../world/sky.js';
 import { MeshBuilder } from '../world/meshBuilder.js';
@@ -12,7 +12,7 @@ import { Passengers } from '../entities/passengers.js';
 import { createStops, inZone, START, stopError, approachPath, legPath, legSeconds, headingDir, courseSchedule } from './stops.js';
 import { remainingPassengers, resolveStop, dwellTime, computeScore, rankFor, PenaltyLedger, formatClock, comboBonus, pitaGrade, rampageMultiplier, makiBonus } from './rules.js';
 import { Railway } from '../entities/railway.js';
-import { planClosures, planHurry, planRivals, Rival, spotBehind } from './happenings.js';
+import { planClosures, planHurry, planRivals, planSpecials, Rival, spotBehind } from './happenings.js';
 import { defaultMods, dailyChallenge, seededRandom, MODES } from './modes.js';
 import { SpatialHash } from '../core/collision.js';
 import { TILE, N, T, tileAt, isDrivableType, solidRectForTile, shortestPath, tileCenter, H_ROADS, V_ROADS, ALLEYS, RAIL } from '../world/map.js';
@@ -43,6 +43,8 @@ const VOICES = {
   drift: ['滑ってる〜！', 'ドリフト！？', '横向いてる！', 'きゃー！'],
   air: ['飛んでる！？', '浮いた〜！'],
   near: ['ひぃっ！', 'ぶつかる！', 'かすった！？'],
+  thrill: ['最高〜！', 'もっと！', 'ひゃっほう！', 'これこれ！'],
+  vip: ['…（無言）', '丁寧に頼むよ', 'ほう、上手いね'],
 };
 const pickOne = (a) => a[Math.floor(Math.random() * a.length)];
 
@@ -372,6 +374,101 @@ export class Game {
     });
   }
 
+  /** 個性のある乗客が待っている停留所の上の札 */
+  _updateSpecialMarkers() {
+    if (!this.specialMarks) {
+      const T = {
+        vip: labelTexture(['VIP', '丁寧に運んで'], { accent: '#ffd400', bg: 'rgba(20,20,20,0.88)' }),
+        school: labelTexture(['修学旅行', `${SPECIAL.schoolCount}人の団体`], { accent: '#8fd0ff', bg: 'rgba(20,40,90,0.85)' }),
+        thrill: labelTexture(['スリル好き', '暴れて運んで'], { accent: '#ff7ac6', bg: 'rgba(90,10,60,0.85)' }),
+      };
+      this.specialMarks = this.stops.map((s) => {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.vip, transparent: true, depthWrite: false }));
+        sp.scale.set(4.4, 1.4, 1);
+        sp.position.set(s.pole.x, 5.7, s.pole.z);
+        sp.visible = false;
+        this.scene.add(sp);
+        return sp;
+      });
+      this.specialTex = T;
+    }
+    const run = this.run;
+    this.specialMarks.forEach((m, i) => {
+      const sp = run && run.specials && run.specials.find((x) => x.from === i && x.state === 'waiting');
+      m.visible = !!sp;
+      if (sp) m.material.map = this.specialTex[sp.type];
+    });
+  }
+
+  /** 個性のある乗客を送り届けた */
+  _deliverSpecial(sp, res) {
+    const run = this.run;
+    const bus = this.bus;
+    const tipMult = run.mods.tipMult;
+    const pay = (amt, label) => {
+      run.tips += amt;
+      run.specialTips = (run.specialTips || 0) + amt;
+      this._floatWorld(bus.x, 5.6, bus.z, `${label} +¥${amt.toLocaleString()}`, 'pita');
+      this.audio.play('tip', { volume: 0.8, delay: 0.4 });
+    };
+    sp.state = 'done';
+    if (sp.type === 'vip') {
+      const mood = Math.round(sp.mood);
+      if (mood >= 70) {
+        pay(SPECIAL.vipTip[0] * tipMult, `VIP ご満悦（機嫌 ${mood}%）`);
+        this.hud.toast('VIP「素晴らしい運転だった」', 'achieve');
+        if (mood >= 90) this._unlock('vipcalm');
+      } else if (mood >= 40) {
+        pay(SPECIAL.vipTip[1] * tipMult, `VIP まあまあ（機嫌 ${mood}%）`);
+      } else {
+        sp.state = 'failed';
+        run.ledger.chargeEvent('vip', SPECIAL.vipComplaint * run.mods.fineMult, 'VIP からクレーム', run.t);
+        this.hud.toast(`VIP からクレーム！ −¥${(SPECIAL.vipComplaint * run.mods.fineMult).toLocaleString()}`, 'bad');
+        this._floatWorld(bus.x, 5.6, bus.z, 'VIP からクレーム', 'fine big');
+      }
+    } else if (sp.type === 'school') {
+      if (res.onTime) {
+        pay(SPECIAL.schoolBonus * tipMult, '修学旅行の団体を定時に');
+        this.hud.toast('先生「時間どおり！ ありがとうございました」', 'achieve');
+      } else {
+        sp.state = 'failed';
+        this.hud.toast('団体が遅れて到着…（ボーナスなし）', 'warn');
+      }
+    } else {
+      const pts = Math.floor(sp.thrill);
+      if (pts > 0) {
+        pay(pts * SPECIAL.thrillPer * tipMult, `スリル代 ${pts}/${SPECIAL.thrillMax}`);
+        if (pts >= SPECIAL.thrillMax) this._unlock('thrill5');
+      } else {
+        sp.state = 'failed';
+        this.hud.toast('スリル好き「退屈だった…」', 'warn');
+      }
+    }
+  }
+
+  /** 荒い運転（VIP の機嫌が下がる）・スリル（スリル好きが喜ぶ）。kind ごとの量は SPECIAL */
+  _rough(kind, units = 1) {
+    const run = this.run;
+    if (!run || !run.specials) return;
+    for (const sp of run.specials) {
+      if (sp.state !== 'riding') continue;
+      if (sp.type === 'vip' && SPECIAL.vipLoss[kind]) {
+        const before = sp.mood;
+        sp.mood = Math.max(0, sp.mood - SPECIAL.vipLoss[kind] * units);
+        if (before >= 70 && sp.mood < 70) this.hud.toast('VIP の顔が曇ってきた…（丁寧に！）', 'warn');
+        if (before >= 40 && sp.mood < 40) this.hud.toast('VIP が激怒！ このままだとクレームに…', 'bad');
+      }
+      if (sp.type === 'thrill' && SPECIAL.thrillGain[kind]) {
+        const before = Math.floor(sp.thrill);
+        sp.thrill = Math.min(SPECIAL.thrillMax, sp.thrill + SPECIAL.thrillGain[kind] * units);
+        if (Math.floor(sp.thrill) > before) {
+          this._floatWorld(this.bus.x, 5, this.bus.z, `スリル ${Math.floor(sp.thrill)}/${SPECIAL.thrillMax}！`, 'pita');
+          this._voice('thrill', 1, true);
+        }
+      }
+    }
+  }
+
   _updateHurryMarkers() {
     const run = this.run;
     this.hurryMarks.forEach((m, i) => {
@@ -385,7 +482,7 @@ export class Game {
     this.lastMode = mode;
     const daily = mode === 'daily' ? dailyChallenge() : null;
     const mods = daily ? daily.mods : defaultMods();
-    if (mode === 'rampage' || mode === 'intro') Object.assign(mods, { closures: 0, hurry: 0, rivals: 0 });
+    if (mode === 'rampage' || mode === 'intro') Object.assign(mods, { closures: 0, hurry: 0, rivals: 0, vip: 0, school: 0, thrill: 0 });
     const intro = mode === 'intro';
     // このモードで回る停留所（入門コースは一部だけ）
     const course = intro ? INTRO.course.slice() : this.stops.map((s) => s.index);
@@ -480,7 +577,21 @@ export class Game {
       const p = legPath(ps, s, this.run.blocked) || legPath(ps, s, this.run.blocked, true) || legPath(ps, s);
       this.run.stops[i].legPlan = legSeconds(p, s);
     });
+    // 個性のある乗客（VIP・修学旅行の団体・スリル好き）
+    this.run.specials = rampage ? [] : planSpecials(this.stops, rnd, mods, this.run.hurry.map((h) => h.from));
+    for (const sp of this.run.specials) {
+      const st = this.run.stops[sp.from];
+      if (sp.type === 'school') {
+        st.base += SPECIAL.schoolCount;
+        st.shown = st.base;
+      }
+    }
     this.passengers.populate(this.stops, this.run.stops.map((x) => x.base));
+    for (const sp of this.run.specials) {
+      const colors = { vip: '#151515', school: '#1d2a5c', thrill: '#ff3d9a' };
+      this.passengers.tint(sp.from, sp.type === 'school' ? SPECIAL.schoolCount : 1, colors[sp.type]);
+    }
+    this._updateSpecialMarkers();
     if (this.autopilot) this.autopilot.blocked = this.run.blocked;
     this.rival.blocked = this.run.blocked;
     this._updateHurryMarkers();
@@ -661,7 +772,7 @@ export class Game {
     const allStops = reason === 'clear' && run.stops.every((s) => s.status === 'done' || s.status === 'off');
     const ledger = run.ledger;
     const damage = ledger.total((it) => ['cone', 'sign', 'guardrail', 'car'].includes(it.kind));
-    const other = ledger.total((it) => ['reset', 'impact', 'brake', 'crossing', 'train'].includes(it.kind));
+    const other = ledger.total((it) => ['reset', 'impact', 'brake', 'crossing', 'train', 'vip', 'police'].includes(it.kind));
     const score = run.rampage
       ? { total: run.rampage.points, fare: 0, onTimeBonus: 0, skillBonus: 0, tips: 0, allStopsBonus: 0, damage: 0, other: 0 }
       : computeScore({ fare: run.fare, onTimeBonus: run.bonus, skillBonus: run.skill, makiBonus: run.maki, tips: run.tips, allStops, damage, other });
@@ -677,6 +788,8 @@ export class Game {
       driftCount: run.driftCount,
       driftBonus: run.driftBonus,
       chainHits: run.chainHits || 0,
+      specials: run.specials.map((sp) => ({ type: sp.type, state: sp.state, mood: Math.round(sp.mood), thrill: Math.floor(sp.thrill) })),
+      specialTips: run.specialTips || 0,
       nearMiss: run.nearMiss,
       boostSec: Math.round(run.boostT),
       pita: { ...run.pita },
@@ -713,7 +826,11 @@ export class Game {
         brake: ledger.count('brake'),
         crossing: ledger.count('crossing'),
         train: ledger.count('train'),
+        vip: ledger.count('vip'),
+        police: ledger.count('police'),
       },
+      vipFine: ledger.total((it) => it.kind === 'vip'),
+      policeFine: ledger.total((it) => it.kind === 'police'),
       damageByKind: {
         cone: ledger.total((it) => it.kind === 'cone'),
         sign: ledger.total((it) => it.kind === 'sign'),
@@ -766,6 +883,7 @@ export class Game {
     this.effects.hitProp(it.type, it.x, it.y, it.z, this.bus.vx * 0.5, this.bus.vz * 0.5);
     if (!run || this.state !== 'playing' || it.noCharge) return;
     this._addBoost(BOOST.prop);
+    this._rough('prop');
     const p = PENALTY[it.kind.cls];
     if (run.rampage) {
       if (run.ledger.charge(it.id, it.kind.cls, p.amount, it.kind.label, run.t)) this._rampageHit(RAMPAGE.points[it.kind.cls] ?? p.amount, it.kind.label, it.x, it.z, it.kind.cls);
@@ -810,6 +928,7 @@ export class Game {
     }
     if (!run || this.state !== 'playing') return;
     this._addBoost(BOOST.car);
+    if (!chain) this._rough('crash');
     if (chain) {
       run.chainHits = (run.chainHits || 0) + 1;
       this._unlock('chain');
@@ -1044,6 +1163,10 @@ export class Game {
 
     // 衝撃で乗客転倒
     run.impactCd -= dt;
+    if (res.impact > 1.8 && (run.roughCd || 0) < run.t) {
+      run.roughCd = run.t + 1;
+      this._rough('impact');
+    }
     if (res.impact > 1.8) {
       this.audio.play('wall', { volume: Math.min(1, 0.35 + res.impact * 0.06), max: 2 });
       this.cam.shake = Math.max(this.cam.shake, Math.min(0.8, res.impact * 0.06));
@@ -1071,6 +1194,7 @@ export class Game {
       }
       this._voice('brake', 1, true);
       this._hint('brake');
+      this._rough('brake');
     }
 
     this._updateDrivingFx(dt, input, skidding);
@@ -1370,7 +1494,7 @@ export class Game {
     const bus = this.bus;
     const res = resolveStop({
       initialWaiting: st.base,
-      alighting: s.terminal ? run.onboard : s.off,
+      alighting: s.terminal ? run.onboard : s.off + run.specials.filter((sp) => sp.type === 'school' && sp.state === 'riding' && sp.to === i).length * SPECIAL.schoolCount,
       scheduledSec: s.scheduled,
       arrivalSec: run.t,
       onboard: run.onboard,
@@ -1485,6 +1609,24 @@ export class Game {
       }
     }
 
+    // 個性のある乗客
+    for (const sp of run.specials) {
+      if (sp.to === i && sp.state === 'riding') this._deliverSpecial(sp, res);
+    }
+    for (const sp of run.specials) {
+      if (sp.from === i && sp.state === 'waiting') {
+        sp.state = 'riding';
+        const to = this.stops[sp.to].name;
+        setTimeout(() => {
+          if (this.run !== run) return;
+          if (sp.type === 'vip') this.hud.big('VIP が乗車！', `${to}まで丁寧に。機嫌がいいほどチップ`, 2.2, 'go');
+          else if (sp.type === 'thrill') this.hud.big('スリル好きが乗車！', `${to}まで暴れて運ぶとスリル代`, 2.2, 'go');
+          else this.hud.big(`修学旅行の団体 ${SPECIAL.schoolCount}人！`, `${to}まで定時に運べばボーナス`, 2.2, 'go');
+        }, 1700);
+      }
+    }
+    this._updateSpecialMarkers();
+
     // 乗客の動き
     const fx = Math.sin(bus.h), fz = Math.cos(bus.h);
     const lx = fz, lz = -fx; // 左（ドア側）
@@ -1557,6 +1699,7 @@ export class Game {
       else {
         run.boost = Math.max(0, run.boost - BOOST.drain * dt);
         run.boostT += dt;
+        this._rough('boost', dt);
         input.throttle = true;
         if (bus.speed * 3.6 >= 110) {
           this._unlock('limit');
@@ -1629,6 +1772,7 @@ export class Game {
       run.driftCur += dt;
       run.driftGap = 0;
       this._addBoost(BOOST.drift * dt);
+      this._rough('drift', dt);
       run.smokeDT -= dt;
       if (run.smokeDT <= 0) {
         run.smokeDT = 0.035;
@@ -1650,6 +1794,7 @@ export class Game {
     // 宙に浮いている・速く走っている間もゲージが溜まる
     if (bus.airborne) {
       this._addBoost(BOOST.air * dt);
+      this._rough('air', dt);
       if (run.onboard > 0) this._voice('air', 0.5);
     } else if (bus.speed > 16.7) this._addBoost(BOOST.cruise * dt);
     // ニアミス：車のすぐ横を速く抜けた
@@ -1667,6 +1812,7 @@ export class Game {
         car.nearCd = run.t + 4;
         run.nearMiss++;
         this._addBoost(BOOST.nearMiss);
+        this._rough('near');
         this._floatWorld(car.x, 2.5, car.z, 'ニアミス！', 'fare');
         if (run.onboard > 0) this._voice('near', 0.6);
       }
@@ -1874,6 +2020,17 @@ export class Game {
         out.push({ cls: left <= 20 ? 'hurry danger' : 'hurry', text: `🏃 急ぎ客 → ${this.stops[h.to].name}　あと ${left}秒` });
       } else if (h.state === 'waiting' && h.from === run.next) {
         out.push({ cls: 'hurry', text: `🏃 ${this.stops[h.from].name}に急ぎの客（チップ ¥${(RULES.hurryTip * run.mods.tipMult).toLocaleString()}）` });
+      }
+    }
+    for (const sp of run.specials) {
+      const to = this.stops[sp.to].name;
+      if (sp.state === 'riding') {
+        if (sp.type === 'vip') out.push({ cls: sp.mood < 40 ? 'vip danger' : 'vip', text: `🎩 VIP → ${to}　機嫌 ${Math.round(sp.mood)}%` });
+        else if (sp.type === 'thrill') out.push({ cls: 'thrill', text: `🎢 スリル好き → ${to}　スリル ${Math.floor(sp.thrill)}/${SPECIAL.thrillMax}` });
+        else out.push({ cls: 'school', text: `🎒 修学旅行の団体 → ${to}（定時でボーナス）` });
+      } else if (sp.state === 'waiting' && sp.from === run.next) {
+        const label = { vip: '🎩 VIP', thrill: '🎢 スリル好き', school: `🎒 修学旅行の団体 ${SPECIAL.schoolCount}人` }[sp.type];
+        out.push({ cls: sp.type, text: `${label}が ${this.stops[sp.from].name}で待っている` });
       }
     }
     if (this.rival.state === 'race' && run.rivalTarget >= 0) {

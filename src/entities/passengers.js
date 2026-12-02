@@ -46,7 +46,12 @@ export class Passengers {
 
   /** 停留所の待機客を配置 */
   populate(stops, counts = null) {
-    for (const p of this.people) p.state = 'gone';
+    const col = new THREE.Color();
+    for (const p of this.people) {
+      p.state = 'gone';
+      this.bodies.setColorAt(p.i, col.set(CLOTHES[p.i % CLOTHES.length]));
+    }
+    this.bodies.instanceColor.needsUpdate = true;
     this.byStop.clear();
     for (const s of stops) {
       const list = [];
@@ -77,6 +82,14 @@ export class Passengers {
     const baseX = s.terminal ? s.pole.x + 2 : s.pole.x - cx * 0.6;
     const baseZ = s.terminal ? s.pole.z : s.pole.z - cz * 0.6;
     return { x: baseX + ax * along + cx * (into - 0.6), z: baseZ + az * along + cz * (into - 0.6) };
+  }
+
+  /** 停留所の待ち客の先頭 count 人の服の色を変える（VIP・団体などの目印。先頭から乗るので必ず乗れる） */
+  tint(stopIndex, count, color, from = 0) {
+    const col = new THREE.Color(color);
+    const list = this.waitingAt(stopIndex).slice(from, from + count);
+    for (const p of list) this.bodies.setColorAt(p.i, col);
+    this.bodies.instanceColor.needsUpdate = true;
   }
 
   waitingAt(stopIndex) {

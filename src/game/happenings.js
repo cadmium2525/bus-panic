@@ -103,6 +103,30 @@ export function planHurry(stops, rnd, count) {
   return pickSpaced(1, stops.length - 4, count, 2, rnd).map((i) => ({ from: i, to: i + 2, state: 'waiting', deadline: 0 }));
 }
 
+/**
+ * 個性のある乗客：VIP（3 つ先まで。荒い運転で機嫌が下がる）・修学旅行の団体（2 つ先まで 16 人）・スリル好き（3 つ先まで）。
+ * 乗る停留所は急ぎの客と重ならないようにする。counts = { vip, school, thrill }
+ */
+export function planSpecials(stops, rnd, counts, avoid = []) {
+  const last = stops.length - 1;
+  const used = new Set(avoid);
+  const out = [];
+  const pick = (type, span, n) => {
+    for (let k = 0; k < n; k++) {
+      const cands = [];
+      for (let i = 1; i + span < last; i++) if (!used.has(i)) cands.push(i);
+      if (!cands.length) return;
+      const from = cands[Math.floor(rnd() * cands.length)];
+      used.add(from);
+      out.push({ type, from, to: from + span, state: 'waiting', mood: 100, thrill: 0 });
+    }
+  };
+  pick('vip', 3, counts.vip || 0);
+  pick('school', 2, counts.school || 0);
+  pick('thrill', 3, counts.thrill || 0);
+  return out;
+}
+
 /** ライバルが現れる停留所（その停留所を発車したときに後ろから来て、2 つ先を狙う） */
 export function planRivals(stops, rnd, count) {
   return pickSpaced(1, stops.length - 4, count, 3, rnd);

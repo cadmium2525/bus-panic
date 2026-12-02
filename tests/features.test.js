@@ -177,3 +177,20 @@ test('入門コースは 5 停留所・約 2 分で、終点は限界駅', async
   assert.deepEqual(achievementsForResult({ mode: 'intro', reason: 'clear' }), ['intro']);
   assert.deepEqual(achievementsForResult({ mode: 'intro', reason: 'timeout' }), []);
 });
+
+test('個性のある乗客は急ぎの客と重ならない停留所から乗り、終点より前で降りる', async () => {
+  const { planSpecials } = await import('../src/game/happenings.js');
+  const stops = createStops();
+  for (let seed = 1; seed <= 30; seed++) {
+    const rnd = seededRandom(seed);
+    const hs = planHurry(stops, rnd, 3);
+    const sp = planSpecials(stops, rnd, { vip: 1, school: 1, thrill: 1 }, hs.map((h) => h.from));
+    assert.equal(sp.length, 3, `seed ${seed}`);
+    const froms = new Set(hs.map((h) => h.from));
+    for (const p of sp) {
+      assert.ok(!froms.has(p.from), `seed ${seed}: 急ぎの客と同じ停留所`);
+      assert.ok(p.from >= 1 && p.to < stops.length - 1 && p.to > p.from);
+      froms.add(p.from);
+    }
+  }
+});

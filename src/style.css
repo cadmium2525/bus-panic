@@ -207,6 +207,28 @@ button {
   color: #ffd0c8;
   background: rgba(230, 60, 40, 0.28);
 }
+.mission.vip {
+  color: #ffe9a8;
+  background: rgba(40, 40, 40, 0.75);
+  border-left: 3px solid #ffd400;
+}
+.mission.vip.danger {
+  color: #fff;
+  background: rgba(200, 40, 30, 0.8);
+  animation: blink 0.8s steps(2) infinite;
+}
+.mission.thrill {
+  color: #ffd1ec;
+  background: rgba(255, 61, 154, 0.25);
+}
+.mission.school {
+  color: #cfe4ff;
+  background: rgba(40, 70, 160, 0.35);
+}
+.mission.police {
+  color: #fff;
+  background: linear-gradient(90deg, rgba(220, 30, 30, 0.75), rgba(30, 60, 220, 0.75));
+}
 .mission.closure {
   color: #ffd9a0;
 }

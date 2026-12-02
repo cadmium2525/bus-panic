@@ -28,7 +28,7 @@ export const RULES = {
   goodHoldSec: 0.7, // 「まあまあ」（1.5〜3m のずれ）のときの待ち時間
   dwellBaseSec: 1.2, // 乗降処理の基本時間
   dwellPerPersonSec: 0.12, // 1人あたりの乗降時間
-  capacity: 60, // 定員
+  capacity: 75, // 定員（立ち客込み）
   timeLimitMarginSec: 75, // 終点の定刻 + この秒数 = 制限時間
   startClockSec: 8 * 3600, // 8:00:00 発
   // 時刻表：大通りを丁寧に走る人（自動運転より 6% ほど遅い）がだいたい定時になるように。余裕が序盤だけ・終盤だけに偏らない
@@ -55,6 +55,20 @@ export const BOOST = {
   nearMiss: 0.08, // 車すれすれを高速で抜けた
   air: 0.3, // 宙に浮いている（1 秒あたり）
   cruise: 0.012, // 時速 60km 以上で走っている（1 秒あたり）
+};
+
+// 個性のある乗客
+export const SPECIAL = {
+  vipTip: [4000, 1500], // VIP のチップ（機嫌 70 以上／40 以上）
+  vipComplaint: 2000, // 機嫌 40 未満でクレーム（その他ペナルティ）
+  // 荒い運転で VIP の機嫌が下がる量（1 回、または 1 秒あたり）
+  vipLoss: { impact: 22, crash: 30, brake: 15, prop: 5, drift: 18, air: 35, boost: 12, near: 8 },
+  schoolCount: 16, // 修学旅行の団体の人数
+  schoolBonus: 2000, // 団体を定時に送り届けたボーナス
+  // スリル好きの「スリル」が溜まる量（最大 5、1 つ ¥1,000）
+  thrillGain: { drift: 1, air: 1.5, boost: 0.6, near: 0.7, crash: 0.6 },
+  thrillPer: 1000,
+  thrillMax: 5,
 };
 
 // ドリフト：1 秒あたりの「ドリフト代」（運転技術ボーナス）。1 回のドリフトの上限

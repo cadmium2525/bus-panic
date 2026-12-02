@@ -377,7 +377,7 @@ export class Screens {
       row(`定時ボーナス（最大 ${r.maxCombo} コンボ）`, '+' + formatYen(r.onTimeBonus), 'plus') +
       row(`運転技術（ピタッ！${r.pita.perfect}回${r.driftCount ? `・ドリフト${r.driftCount}回` : ''}${r.rival.wins + r.rival.losses ? `・ライバル${r.rival.wins}勝` : ''}）`, '+' + formatYen(r.skillBonus), 'plus') +
       row(`巻きボーナス（速く走った区間 ${r.makiLegs || 0}）`, '+' + formatYen(r.makiBonus || 0), 'plus') +
-      (r.hurry.total ? row(`急ぎ客のチップ（${r.hurry.done}/${r.hurry.total}人）`, '+' + formatYen(r.tips), 'plus') : '') +
+      (r.hurry.total || (r.specials && r.specials.length) ? row(`チップ（急ぎ客 ${r.hurry.done}/${r.hurry.total}・VIP・団体・スリル好き）`, '+' + formatYen(r.tips), 'plus') : '') +
       row('全停留所制覇ボーナス', r.allStopsBonus ? '+' + formatYen(r.allStopsBonus) : '¥0', 'plus') +
       row('器物破損罰金', formatYen(-r.damage), 'minus') +
       row('その他ペナルティ', formatYen(-r.other), 'minus') +
@@ -394,6 +394,8 @@ export class Screens {
       `<tr><td>路面へ復帰</td><td>${c.reset}回</td><td class="minus">${formatYen(-c.reset * 1000)}</td></tr>` +
       `<tr><td>急ブレーキ</td><td>${c.brake || 0}回</td><td class="minus">${formatYen(-(c.brake || 0) * 300)}</td></tr>` +
       `<tr><td>踏切無視</td><td>${c.crossing || 0}回</td><td class="minus">${formatYen(-(r.crossingFine || 0))}</td></tr>` +
+      (c.vip ? `<tr><td>VIP からクレーム</td><td>${c.vip}回</td><td class="minus">${formatYen(-(r.vipFine || 0))}</td></tr>` : '') +
+      (c.police ? `<tr><td>パトカーに御用</td><td>${c.police}回</td><td class="minus">${formatYen(-(r.policeFine || 0))}</td></tr>` : '') +
       (c.train ? `<tr><td>電車と接触事故</td><td>${c.train}回</td><td class="minus">${formatYen(-c.train * RULES.trainCrashPenalty)}</td></tr>` : '');
 
     const PITA = { perfect: 'ピタッ！', great: 'ナイス', good: 'まあまあ', miss: '—' };
