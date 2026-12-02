@@ -27,9 +27,11 @@ const scene = (shot, inSec, start, end, extra = {}) => scenes.push({ shot, in: M
 scene('crash', crashHit - PRE, 0, cutAt(1));
 const stopIn = (first('stop', 'ontime') ?? 3) - 0.9;
 scene('stop', stopIn, cutAt(1), cutAt(3));
-scene('alley', 0.2, cutAt(3), cutAt(5));
-scene('boost', 0.3, cutAt(5), cutAt(7));
-scene('drift', 0.1, cutAt(7), cutAt(9));
+scene('police', 0.25, cutAt(3), cutAt(5));
+// 跳ね橋：踏み切る瞬間がカットの頭から 1 拍ほどあとに来るように
+const jumpIn = Math.max(0, (first('bridge', 'jump') ?? 1.6) - BAR / 4 - 0.1);
+scene('bridge', jumpIn, cutAt(5), cutAt(7));
+scene('touge', 0.25, cutAt(7), cutAt(9));
 // 電車にはねられる瞬間が、カットの頭から半小節ほどあとに来るように
 const trainIn = (first('train', 'train_crash') ?? 1.9) - BAR * 0.5;
 scene('train', trainIn, cutAt(9), cutAt(11));
@@ -40,7 +42,7 @@ const END = cutAt(16) + 2.4;
 // ---- 素材 ----
 const media = {};
 for (const s of scenes) media[s.shot] = { name: `${s.shot}.mp4` };
-const SFX_KEYS = ['car', 'glass', 'cone', 'pot', 'sign', 'board', 'nobori', 'guardrail', 'splash', 'coin', 'ontime', 'pita', 'combo', 'door', 'leave', 'wall', 'fall', 'drumroll', 'rank', 'late', 'train_crash', 'train_horn', 'boost', 'boost_ready'];
+const SFX_KEYS = ['jump', 'bell', 'car', 'glass', 'cone', 'pot', 'sign', 'board', 'nobori', 'guardrail', 'splash', 'coin', 'ontime', 'pita', 'combo', 'door', 'leave', 'wall', 'fall', 'drumroll', 'rank', 'late', 'train_crash', 'train_horn', 'boost', 'boost_ready'];
 for (const k of SFX_KEYS) {
   const src = path.join(AUDIO, `sfx_${k}.mp3`);
   if (existsSync(src)) {
@@ -51,7 +53,7 @@ for (const k of SFX_KEYS) {
 
 const ZOOM = {};
 // 撮影した長さ（capture.cjs の sec）。足りないカットはゆっくり再生して尺を合わせる
-const SHOT_LEN = { crash: 3.8, stop: 8.5, leave: 4, alley: 4.2, river: 3.8, boost: 4.2, train: 5.2, drift: 4.0, result: 5.6, ending: 6 };
+const SHOT_LEN = { crash: 3.8, stop: 8.5, leave: 4, alley: 4.2, river: 3.8, boost: 4.2, train: 5.2, drift: 4.0, police: 4.4, bridge: 4.6, touge: 4.4, result: 5.6, ending: 6 };
 const clips = scenes.map((s, i) => {
   const dur = s.end - s.start;
   const speed = Math.min(1, (SHOT_LEN[s.shot] - s.in - 0.05) / dur);
@@ -67,7 +69,7 @@ const clips = scenes.map((s, i) => {
 });
 
 // ---- 効果音（撮影時のタイミング）----
-const VOL = { boost: 0.8, car: 0.9, glass: 0.5, coin: 0.32, ontime: 0.6, pita: 0.75, combo: 0.6, door: 0.35, leave: 0.55, wall: 0.45, fall: 0.5, drumroll: 0.6, rank: 0.8, train_crash: 1, train_horn: 0.7 };
+const VOL = { jump: 0.8, bell: 0.35, boost: 0.8, car: 0.9, glass: 0.5, coin: 0.32, ontime: 0.6, pita: 0.75, combo: 0.6, door: 0.35, leave: 0.55, wall: 0.45, fall: 0.5, drumroll: 0.6, rank: 0.8, train_crash: 1, train_horn: 0.7 };
 const audios = [];
 const seen = new Map();
 for (const s of scenes) {
@@ -84,7 +86,7 @@ for (const s of scenes) {
 }
 
 // ゲームではループ音（エンジン・タイヤのきしみ・踏切）は撮影の記録に残らないので、シーンに敷く
-for (const k of ['crossing', 'train', 'engine', 'skid']) {
+for (const k of ['crossing', 'train', 'engine', 'skid', 'siren']) {
   copyFileSync(path.join(AUDIO, `loop_${k}.wav`), path.join(MEDIA, `loop_${k}.wav`));
   media['loop_' + k] = { name: `loop_${k}.wav` };
 }
@@ -93,14 +95,23 @@ for (const k of ['crossing', 'train', 'engine', 'skid']) {
   for (let t = s0.start; t < s0.end - 0.05; t += 1.0) audios.push({ media: 'loop_crossing', start: +t.toFixed(3), volume: 0.32, fadeIn: 0, fadeOut: t + 1.0 >= s0.end ? 0.3 : 0 });
   for (let t = s0.start; t < s0.end - 0.05; t += 1.6) audios.push({ media: 'loop_train', start: +t.toFixed(3), volume: 0.45, fadeIn: 0, fadeOut: t + 1.6 >= s0.end ? 0.4 : 0 });
 }
+const loopOver = (key, s, from, to, step, volume) => {
+  for (let t = s.start + from; t < Math.min(s.end, s.start + to) - 0.05; t += step) audios.push({ media: key, start: +t.toFixed(3), volume, fadeIn: 0, fadeOut: t + step >= Math.min(s.end, s.start + to) ? 0.3 : 0 });
+};
 {
-  // 限界突破：点火の音とエンジンのうなり
-  const b = scenes.find((s) => s.shot === 'boost');
-  audios.push({ media: 'sfx_boost', start: +(b.start + 0.02).toFixed(3), volume: 0.85, fadeOut: 0 });
-  for (let t = b.start; t < b.end - 0.05; t += 2.0) audios.push({ media: 'loop_engine', start: +t.toFixed(3), volume: 0.3, fadeIn: 0, fadeOut: t + 2 >= b.end ? 0.3 : 0 });
-  // ドリフト：タイヤのきしみ
-  const d = scenes.find((s) => s.shot === 'drift');
-  for (let t = d.start + 0.15; t < d.start + 2.3; t += 1.0) audios.push({ media: 'loop_skid', start: +t.toFixed(3), volume: 0.42, fadeIn: 0, fadeOut: t + 1 >= d.start + 2.3 ? 0.4 : 0 });
+  // パトカー：サイレンとエンジン。限界突破の点火
+  const p = scenes.find((s) => s.shot === 'police');
+  loopOver('loop_siren', p, 0, 9, 2.0, 0.42);
+  loopOver('loop_engine', p, 0, 9, 2.0, 0.26);
+  const boostAt = 96 / 30 - p.in;
+  if (boostAt < p.end - p.start - 0.1) audios.push({ media: 'sfx_boost', start: +(p.start + boostAt).toFixed(3), volume: 0.8, fadeOut: 0 });
+  // 跳ね橋：限界突破のエンジン
+  const b = scenes.find((s) => s.shot === 'bridge');
+  loopOver('loop_engine', b, 0, 1.2, 2.0, 0.3);
+  // 峠：タイヤのきしみ
+  const d = scenes.find((s) => s.shot === 'touge');
+  const t0 = Math.max(0, (first('touge', 'drift') ?? 1.15) - d.in);
+  loopOver('loop_skid', d, t0, t0 + 2.4, 1.0, 0.42);
 }
 
 // 結果発表はドラムロールから
@@ -140,8 +151,8 @@ const sc = scenes.reduce((m, s) => ((m[s.shot] = s), m), {});
 
 // 1. つかみ
 tx('安全運転で…', 0.05, m0, { style: 'telop', y: 0.78, size: 0.07, anim: 'fade' });
-tx('いけるわけない！！', m0, sc.crash.end, { style: 'pop3d', y: 0.5, size: 0.13, anim: 'pop', rotation: -4, keys: [{ t: 0, scale: 1.6 }, { t: 0.18, scale: 1, ease: 'back' }, { t: 1.5, scale: 1.06 }] });
-shapes.push({ kind: 'burst', start: m0, end: sc.crash.end, x: 0.5, y: 0.5, w: 0.95, h: 0.6, fill: '#ff3d2e', opacity: 0.9, anim: 'pop', loop: 'pulse' });
+tx('いけるわけない！！', m0, sc.crash.end, { style: 'pop3d', y: 0.2, size: 0.115, anim: 'pop', rotation: -4, keys: [{ t: 0, scale: 1.6 }, { t: 0.18, scale: 1, ease: 'back' }, { t: 1.5, scale: 1.06 }] });
+shapes.push({ kind: 'burst', start: m0, end: sc.crash.end, x: 0.5, y: 0.2, w: 0.8, h: 0.42, fill: '#ff3d2e', opacity: 0.9, anim: 'pop', loop: 'pulse' });
 effects.push({ type: 'flash', start: m0 - 0.02, end: m0 + 0.35, intensity: 0.9 });
 effects.push({ type: 'shake', start: m0, end: m0 + 0.6, intensity: 0.8 });
 
@@ -149,18 +160,18 @@ effects.push({ type: 'shake', start: m0, end: m0 + 0.6, intensity: 0.8 });
 tx('時刻表どおりに、ピタッと停車', sc.stop.start + 0.05, sc.stop.start + BAR * 1.1, { style: 'label', x: 0.5, y: 0.16, size: 0.058, anim: 'slide' });
 tx('定時コンボで ボーナス倍増！', sc.stop.start + BAR * 0.9, sc.stop.end, { style: 'yellow', y: 0.83, size: 0.075, anim: 'pop' });
 
-// 4. 路地の近道
-tx('近道すれば 巻きボーナス！', sc.alley.start + 0.05, sc.alley.start + BAR, { style: 'label', y: 0.16, size: 0.06, anim: 'slide' });
-tx('でも ぶつけたら罰金', sc.alley.start + BAR, sc.alley.end, { style: 'telop', y: 0.82, size: 0.085, color: '#ff6b5e', anim: 'pop' });
+// 3. パトカー
+tx('パトカーに追われても', sc.police.start + 0.05, sc.police.start + BAR * 1.1, { style: 'label', y: 0.14, size: 0.06, anim: 'slide' });
+tx('追われている間は 稼ぎ2倍！', sc.police.start + BAR * 0.9, sc.police.end, { style: 'yellow', y: 0.84, size: 0.075, anim: 'pop' });
 
-// 5. 限界突破
-tx('限界突破！', sc.boost.start + 0.1, sc.boost.end, { style: 'pop3d', y: 0.2, size: 0.13, anim: 'pop', rotation: -3, keys: [{ t: 0, scale: 1.8 }, { t: 0.2, scale: 1, ease: 'back' }] });
-tx('最高 120km/h', sc.boost.start + BAR * 0.7, sc.boost.end, { style: 'yellow', y: 0.84, size: 0.075, anim: 'pop' });
-effects.push({ type: 'flash', start: sc.boost.start - 0.02, end: sc.boost.start + 0.25, intensity: 0.5 });
+// 4. 跳ね橋
+tx('跳ね橋が上がっても…', sc.bridge.start + 0.05, sc.bridge.start + BAR * 0.55, { style: 'telop', y: 0.84, size: 0.07, anim: 'fade' });
+tx('限界突破で 飛べ！', sc.bridge.start + BAR * 0.5, sc.bridge.end, { style: 'pop3d', y: 0.8, size: 0.12, anim: 'pop', rotation: -3, keys: [{ t: 0, scale: 1.8 }, { t: 0.2, scale: 1, ease: 'back' }] });
+effects.push({ type: 'flash', start: sc.bridge.start + BAR * 0.5 - 0.02, end: sc.bridge.start + BAR * 0.5 + 0.25, intensity: 0.45 });
 
-// 5b. ドリフト
-tx('バスで ドリフト', sc.drift.start + 0.05, sc.drift.start + BAR * 1.3, { style: 'neon', y: 0.18, size: 0.09, anim: 'pop' });
-tx('乗客の悲鳴つき', sc.drift.start + BAR, sc.drift.end, { style: 'telop', y: 0.85, size: 0.075, anim: 'slide' });
+// 5. 峠
+tx('峠の下り坂ドリフト', sc.touge.start + 0.05, sc.touge.start + BAR * 1.3, { style: 'neon', y: 0.16, size: 0.085, anim: 'pop' });
+tx('下りのドリフトは 稼ぎ2倍', sc.touge.start + BAR, sc.touge.end, { style: 'telop', y: 0.85, size: 0.07, anim: 'slide' });
 
 // 6. 電車
 const hitAt = sc.train.start + BAR * 0.5;
@@ -178,7 +189,7 @@ tx('暴れれば赤字。', sc.result.start + BAR * 0.6, sc.result.end, { style:
 // 8. エンディング
 const e0 = sc.ending.start;
 shapes.push({ kind: 'rect', start: e0, end: END, x: 0.5, y: 0.5, w: 2, h: 2, fill: '#0b1a12', opacity: 0.42, anim: 'fade' });
-tx('ブラウザ3Dバカゲー', e0 + 0.15, END, { style: 'label', y: 0.2, size: 0.055, anim: 'fade' });
+tx('ブラウザ3Dバカゲー ・ 3路線 ・ ゴースト対戦', e0 + 0.15, END, { style: 'label', y: 0.2, size: 0.055, anim: 'fade' });
 tx('限界バス運行！', e0 + 0.3, END, { style: 'gold', y: 0.4, size: 0.17, anim: 'pop', keys: [{ t: 0, scale: 1.8, opacity: 0 }, { t: 0.35, scale: 1, opacity: 1, ease: 'back' }] });
 tx('〜遅延上等、罰金覚悟の路線バス〜', e0 + 0.8, END, { style: 'telop', y: 0.58, size: 0.055, anim: 'fade' });
 tx('スマホでもPCでも 無料で今すぐ遊べる', e0 + 1.4, END, { style: 'yellow', y: 0.72, size: 0.065, anim: 'pop' });

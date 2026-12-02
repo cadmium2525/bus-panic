@@ -8,6 +8,8 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const FPS = 30;
+// PREVIEW=1 なら低解像度で 10 コマごとに保存するだけ（カメラ位置の試し撮り）
+const PREVIEW = !!process.env.PREVIEW;
 const OUT = path.join(__dirname, 'build', 'media');
 const TMP = path.join(__dirname, 'build', 'frames');
 fs.mkdirSync(OUT, { recursive: true });
@@ -16,6 +18,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const SHOTS = {
   // 限界突破で車の列に突っ込み、玉突きで吹っ飛ばす（つかみ）
   crash: {
+    q: 'weather=day',
     sec: 3.8, hud: 'clean',
     setup: `
       const T = g.traffic;
@@ -35,7 +38,7 @@ const SHOTS = {
       g.bus.vx = fx * 29; g.bus.vz = fz * 29;
       run.boost = 1; run.onboard = 24; g.bus.setOnboard(24, 60);
       // 衝突地点の先（川側の車線）から見返す固定カメラ。車とバスがこちらへ吹っ飛んでくる
-      g.camOverride = { pos: [c0.x + fx * 24, 2.0, c0.z + 7.5], look: [c0.x - fx * 2, 2.8, c0.z - 0.5], fov: 44 };
+      g.camOverride = { pos: [c0.x + fx * 24, 2.0, c0.z + 7.5], look: [c0.x - fx * 2, 2.4, c0.z - 0.5], fov: 27 };
       keys.add('KeyW'); keys.add('ShiftLeft');
     `,
   },
@@ -60,6 +63,7 @@ const SHOTS = {
   },
   // 停留所にピタッと止めて定時コンボ → 乗車（銀座商店街。標準の自動運転で正確に止める）
   stop: {
+    q: 'weather=day',
     sec: 8.5, hud: 'full', auto: 'on',
     setup: `
       run.stops[0].status = 'done'; run.next = 1; g._setMarker(g.stops[1]);
@@ -126,6 +130,7 @@ const SHOTS = {
   },
   // 遮断機を突破して電車にはね飛ばされる（B 通りの踏切）
   train: {
+    q: 'weather=day',
     sec: 5.2, hud: 'clean', hideBig: true,
     setup: `
       const R = g.railway;
@@ -156,6 +161,65 @@ const SHOTS = {
       if (f === 62) keys.delete('KeyA');
     `,
   },
+  // 夜の繁華街：★★★のパトカーに追われながら限界突破で逃げる
+  police: {
+    sec: 4.4, hud: 'clean', hideBig: true, q: 'route=night&weather=night',
+    setup: `
+      const T = g.traffic;
+      for (const o of T.cars) T.spawn(o, { x: 170, z: 140, r: 110 });
+      g.bus.reset(96, 140, Math.PI / 2); g.bus.vx = 14;
+      run.policeOn = true; run.heat = 95; run.stars = 3; run.boost = 1; run.policeCd = 999;
+      run.onboard = 30; g.bus.setOnboard(30, 60);
+      const P = g.police; P.start(85, 140, Math.PI / 2, 15);
+      run.chase = { farT: 0, alleyT: 0, bustT: 0, dist: 22, grace: 999, waitTold: true };
+      // バスの斜め前から、追ってくるパトカーごと見返す
+      // パトカーのすぐ後ろ（少し右上）から、赤色灯ごしに逃げるバスを見る
+      g.camOverride = { pos: [P.x - 5.5, 2.9, 143.4], look: [g.bus.x - 2, 1.8, 140], fov: 46 };
+      keys.add('KeyW');
+    `,
+    frame: `
+      if (f === 96) keys.add("ShiftLeft");
+      const P = g.police, o = g.camOverride;
+      o.pos = [P.x - 5.5, 2.9, 143.4];
+      o.look = [g.bus.x - 2, 1.8, 140];
+    `,
+  },
+  // 跳ね橋：上がりかけの橋を限界突破で飛び越える（大ジャンプの横カメラ＋スロー）
+  bridge: {
+    sec: 4.6, hud: 'clean', hideBig: true, q: 'weather=dusk',
+    setup: `
+      const T = g.traffic;
+      for (const o of T.cars) T.spawn(o, { x: 304, z: 250, r: 120 });
+      const db = g.drawbridge; db.phase = 'up'; db.timer = 999; db.angle = 0.62;
+      db.update = (dt) => { db.blink = (db.blink || 0) + dt; db._apply(); };
+      db._apply();
+      g.bus.reset(308, 196, 0); g.bus.vz = 25;
+      run.boost = 1; run.onboard = 26; g.bus.setOnboard(26, 60);
+      // 川の上（橋の東）から真横に見る。バスが左から右へ飛んでいく
+      g.camOverride = { pos: [338, 6, 260], look: [304, 6.5, 257], drift: [0, 1.0], fov: 56 };
+      keys.add('KeyW'); keys.add('ShiftLeft');
+    `,
+  },
+  // 峠の下り坂：ヘアピンをドリフトで抜ける（下り坂ドリフトは稼ぎ 2 倍）
+  touge: {
+    sec: 4.4, hud: 'clean', q: 'route=touge&weather=day',
+    setup: `
+      const T = g.traffic;
+      for (const o of T.cars) T.spawn(o, { x: 300, z: 300, r: 10 });
+      g.bus.reset(618, 136, 0); g.bus.vz = 17.5;
+      run.onboard = 28; g.bus.setOnboard(28, 60);
+      g.camOverride = { yaw: -50, dist: 18, height: 36, lookAhead: 0, lookY: 27, fov: 55, follow: 3.5 };
+      keys.add('KeyW');
+      window.__drift = 0;
+    `,
+    frame: `
+      const y = g.bus.alt || 0;
+      g.camOverride.height = 10 + y; g.camOverride.lookY = 1 + y;
+      if (!window.__drift && g.bus.z > 157) { window.__drift = f; keys.add('Space'); keys.add('KeyD'); }
+      if (window.__drift && f === window.__drift + 16) keys.delete('Space');
+      if (window.__drift && f === window.__drift + 50) keys.delete('KeyD');
+    `,
+  },
   // 結果発表（運行停止処分）
   result: {
     sec: 5.6, hud: 'full', skip: 2.3,
@@ -170,6 +234,7 @@ const SHOTS = {
       for (let k = 0; k < 2; k++) L.charge('v' + k, 'car', 3000, '他車');
       L.chargeEvent('brake', 300, '急ブレーキ'); L.chargeEvent('brake', 300, '急ブレーキ');
       L.chargeEvent('impact', 500, '乗客転倒');
+      L.chargeEvent('police', 6000, 'パトカーに御用');
       g._finish('clear');
     `,
   },
@@ -196,7 +261,7 @@ const HUD_CSS = {
   for (const [name, shot] of Object.entries(SHOTS)) {
     if (want.length && !want.includes(name)) continue;
     const t0 = Date.now();
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 });
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: PREVIEW ? 0.5 : 1.5 });
     // ヒント・ゴーストは撮らない
     await ctx.addInitScript(() => {
       localStorage.setItem('genkai-bus:settings:v1', JSON.stringify({ quality: 'high', hints: false, ghost: false, minimap: true, touch: 'off' }));
@@ -204,7 +269,7 @@ const HUD_CSS = {
     });
     const page = await ctx.newPage();
     page.on('pageerror', (e) => console.error(name, 'pageerror', e.message));
-    await page.goto(`http://localhost:4173/?capture${shot.auto ? `&autopilot=${shot.auto === true ? 'fast' : shot.auto}` : ''}`);
+    await page.goto(`http://localhost:4173/?capture${shot.q ? '&' + shot.q : ''}${shot.auto ? `&autopilot=${shot.auto === true ? 'fast' : shot.auto}` : ''}`);
     await page.waitForFunction(() => window.__game && window.__step);
     await page.addStyleTag({ content: HUD_CSS[shot.hud] + (shot.hideBig ? ' .bigmsg { display:none !important; }' : '') + ' .bigmsg.count, #loading { display:none !important; }' });
     // 運行開始（カウントダウンは飛ばす）
@@ -235,8 +300,10 @@ const HUD_CSS = {
         if (code) new Function('g', 'run', 'keys', 'f', code)(g, g.run, window.__keys, f);
         window.__step(1);
       }, [shot.frame || '', f]);
+      if (PREVIEW && f % 10) continue;
       await page.screenshot({ path: path.join(dir, `f${String(f).padStart(4, '0')}.jpg`), type: 'jpeg', quality: 92 });
     }
+    if (PREVIEW) { console.log(`${name}: preview ${dir}`); await ctx.close(); continue; }
     const log = await page.evaluate((sf) => window.__game.captureLog.map((e) => ({ ...e, t: (e.frame - sf - 1) / 30 + e.delay })).filter((e) => e.t >= 0), startFrame);
     fs.writeFileSync(path.join(OUT, `${name}.json`), JSON.stringify(log, null, 1));
     const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-framerate', String(FPS), '-i', path.join(dir, 'f%04d.jpg'), '-c:v', 'libx264', '-preset', 'slow', '-crf', '16', '-pix_fmt', 'yuv420p', path.join(OUT, `${name}.mp4`)], { stdio: 'inherit' });
