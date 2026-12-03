@@ -62,6 +62,7 @@ export class Screens {
   _bind() {
     this._click('btn-start', () => this.game.startRun('normal', { vs: false }), 'ui_ok');
     this._click('btn-intro', () => this.game.startRun('intro', { vs: false }), 'ui_ok');
+    this._click('btn-next-main', () => this.game.startRun('normal', { vs: false }), 'ui_ok');
     this._click('btn-daily', () => this.game.startRun('daily', { vs: false }), 'ui_ok');
     this._click('btn-rampage', () => this.game.startRun('rampage', { vs: false }), 'ui_ok');
     // ゴースト対戦
@@ -406,6 +407,7 @@ export class Screens {
     this.showClips(this.game && this.game.lastClips);
     $('btn-share').textContent = '結果を画像でシェア';
     const day = r.daily ? r.daily.key : null;
+    const hadBest = !!loadBest(r.bestKey || r.mode, day);
     const isNew = submitBest({ total: r.total, rank: r.rank, stopsServed: r.stopsServed, damage: r.damage }, r.bestKey || r.mode, day);
     const best = loadBest(r.bestKey || r.mode, day);
     const rampage = r.mode === 'rampage';
@@ -446,14 +448,19 @@ export class Screens {
     if (rampage) title = '暴走モード 終了';
     else if (r.mode === 'intro') title = `入門コース｜${r.reason === 'clear' ? '終点到着！' : '時間切れ…'}`;
     else if (r.daily) title = `日替わり ${r.daily.key.slice(5).replace('-', '/')}｜${title}`;
-    else if (r.route && r.route !== 'main') title = `${r.routeName}｜${title}`;
+    else if (r.routeName) title = `${r.routeName}｜${title}`;
+    // 入門コースのあとは本線へ案内する
+    const nextMain = $('btn-next-main');
+    if (nextMain) nextMain.classList.toggle('hidden', r.mode !== 'intro');
+    $('btn-retry').classList.toggle('primary', r.mode !== 'intro');
     $('res-title').textContent = title;
     $('res-total').previousElementSibling.textContent = rampage ? '破壊点' : '総合スコア';
     $('btn-retry').textContent = rampage ? 'もう一度暴れる' : r.vs ? `${r.vs.name} にもう一度挑む` : r.daily ? '日替わりにもう一度挑む' : r.mode === 'intro' ? '入門コースをもう一度' : 'もう一度運行する';
     $('res-comment').textContent = r.comment;
     totalEl.textContent = '0';
     const bestEl = $('res-best');
-    bestEl.textContent = isNew ? '★ 自己ベスト更新！' : best ? `自己ベスト ${best.total.toLocaleString('ja-JP')}点` : '';
+    // はじめての記録は「更新」ではなく「初記録」（マイナス点でも更新扱いになって見えないように）
+    bestEl.textContent = isNew ? (hadBest ? '★ 自己ベスト更新！' : '初記録') : best ? `自己ベスト ${best.total.toLocaleString('ja-JP')}点` : '';
     bestEl.classList.toggle('new', isNew);
 
     const row = (label, v, cls = '') => `<tr class="${cls}"><td>${label}</td><td>${v}</td></tr>`;
@@ -466,6 +473,8 @@ export class Screens {
         row('壊した数', `${rp.destroyed}個`, 'plus') +
         row('最大コンボ', `${rp.maxChain}連続`, 'plus') +
         row('最高速度', `${r.maxSpeedKmh}km/h`, 'plus') +
+        (rp.escapes ? row('パトカー振り切り', `${rp.escapes}回（ボーナス込み）`, 'plus') : '') +
+        (rp.busted ? row('パトカーに御用', `${rp.busted}回（コンボ切れ・減点込み）`, 'minus') : '') +
         row('破壊点', `${r.total.toLocaleString('ja-JP')}点`, 'total');
       const crow = (label, n) => `<tr><td>${label}</td><td>${n}</td><td></td></tr>`;
       $('res-damage').innerHTML =

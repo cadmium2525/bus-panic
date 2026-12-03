@@ -178,12 +178,13 @@ button {
 .mission {
   font-size: 12px;
   font-weight: 800;
+  line-height: 1.3;
   padding: 2px 8px;
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.08);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* 途中で切らずに折り返す（帯は最大 3 本） */
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .mission.combo {
@@ -533,6 +534,22 @@ body:not(.no-touch) .boost-gauge .bg-key {
 }
 .pita-guide.over .pg-label {
   color: #ffb0a8;
+}
+/* 行き過ぎ：バックで戻れることを大きく知らせる */
+.pita-guide.back {
+  width: min(420px, 72vw);
+}
+.pita-guide.back .pg-label {
+  white-space: pre-line;
+  font-size: 18px;
+  line-height: 1.3;
+  animation: back-pulse 0.9s ease-in-out infinite;
+}
+@keyframes back-pulse {
+  50% {
+    transform: scale(1.06);
+    color: #ffd23f;
+  }
 }
 .pg-track {
   position: relative;
@@ -1440,6 +1457,12 @@ kbd {
     margin-bottom: 2px;
     white-space: nowrap;
   }
+  .pita-guide.back {
+    width: min(320px, 46vw);
+  }
+  .pita-guide.back .pg-label {
+    font-size: 13px;
+  }
   .pg-track {
     height: 9px;
   }
@@ -1938,5 +1961,57 @@ body.no-touch .hint {
   }
   .vs-make-head small {
     display: none;
+  }
+}
+
+/* 遊び方：まずはこれだけ（3 行）と、折りたたんだくわしいルール */
+.quick-rules {
+  background: rgba(255, 210, 63, 0.12);
+  border: 1px solid rgba(255, 210, 63, 0.45);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin: 6px 0 10px;
+  text-align: left;
+}
+.quick-rules .qr-title {
+  font-weight: 900;
+  color: #ffd23f;
+  margin-bottom: 4px;
+}
+.quick-rules ol {
+  margin: 0;
+  padding-left: 1.3em;
+  line-height: 1.55;
+}
+.quick-rules .qr-note {
+  font-size: 0.88em;
+  opacity: 0.85;
+  margin-top: 4px;
+}
+.more-rules {
+  text-align: left;
+  margin-bottom: 8px;
+}
+.more-rules > summary {
+  cursor: pointer;
+  font-weight: 800;
+  padding: 6px 0;
+  color: #bfe3ff;
+}
+
+/* スマホ横持ち（背が低い）タイトル：遊び方・実績・設定まで 1 画面に収める */
+@media (max-height: 460px) {
+  .title-card .kicker {
+    display: none;
+  }
+  .title-card .menu {
+    gap: 7px;
+    margin-top: 6px;
+  }
+  .menu .btn.sub {
+    min-width: 0;
+    min-height: 38px;
+    padding: 6px 16px;
+    font-size: 14px;
   }
 }

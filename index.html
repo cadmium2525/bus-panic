@@ -124,9 +124,9 @@
             <button class="btn mode daily" id="btn-daily"><b>📅 日替わりチャレンジ</b><small id="daily-desc">今日の条件</small></button>
             <button class="btn mode rampage" id="btn-rampage"><b>🦖 暴走モード</b><small id="rampage-desc">2分間ひたすら壊す</small></button>
           </div>
-          <button class="btn" id="btn-howto">遊び方</button>
-          <button class="btn" id="btn-achievements">実績 <span id="ach-count"></span></button>
-          <button class="btn" id="btn-settings">設定</button>
+          <button class="btn sub" id="btn-howto">遊び方</button>
+          <button class="btn sub" id="btn-achievements">実績 <span id="ach-count"></span></button>
+          <button class="btn sub" id="btn-settings">設定</button>
         </div>
         <div class="best" id="title-best"></div>
         <p class="hint-landscape">📱 スマホは横画面がおすすめです</p>
@@ -138,6 +138,17 @@
     <section id="screen-howto" class="screen hidden">
       <div class="card scroll">
         <h2>遊び方</h2>
+        <div class="quick-rules">
+          <div class="qr-title">まずはこれだけ</div>
+          <ol>
+            <li>光の柱の下（白い枠）で<b>止まる</b>と客が乗る。1 人 <b>¥250</b>。</li>
+            <li><b>定刻</b>までに着くとボーナス。遅れると待ち客が帰っていく。</li>
+            <li>ぶつけると<b>罰金</b>。行き過ぎたら <kbd>↓</kbd>（<kbd>S</kbd>）長押しで<b>バック</b>して戻れる。</li>
+          </ol>
+          <div class="qr-note">はじめての方は<b>入門コース</b>（約 2 分）からどうぞ。下の操作表も見てね。</div>
+        </div>
+        <details class="more-rules">
+          <summary>くわしいルール（ハプニング・パトカー・跳ね橋・罰金表など）</summary>
         <ol class="rules">
           <li><b>15か所のバス停</b>を順番に回り、終点の<b>限界駅</b>を目指します。</li>
           <li>緑に光る<b>停留所の枠内で止まる</b>と乗降開始。1人乗るごとに<b>運賃¥250</b>。</li>
@@ -146,7 +157,7 @@
           <li>路地は近道。でも障害物だらけ。<b>安全な大通りか、危険な近道か</b>は自分次第。区間を時刻表の想定より速く走ると<b>巻きボーナス</b>（1 秒 ¥150、1 区間 ¥3,000 まで）。</li>
           <li>車は<b>左側通行</b>。地図のおすすめルートは U ターンしない大通りの道順です。交差点ではバスが優先（他の車は止まって待ちます）。</li>
           <li>制限時間内に終点へ。終点に早めに入って3秒停車すると、残りの停留所を通過して運行終了できます。</li>
-          <li>ブレーキは踏み始めが弱く、長く踏むほど強くなります（軽く何度も踏めば微調整できます）。高速から思いきり踏むと<b>急ブレーキ</b>で乗客に怒られます。</li>
+          <li>ブレーキは長く踏むほど強くなります（短く何度も踏めば微調整できます）。高速から思いきり踏み続けると<b>急ブレーキ</b>で乗客に怒られます。停留所を行き過ぎたら、止まってからブレーキ（<kbd>↓</kbd>/<kbd>S</kbd>、スマホは「ブレーキ」）を長押しでバックできます。</li>
           <li><b>限界突破ブースト</b>：Shift（スマホは🔥ボタン）を<b>1 回押すと</b>、ゲージがなくなるまで自動でアクセル全開、最高 120km/h で突っ走ります（その間はハンドルとドリフトに集中できます。ブレーキで解除）。ゲージはドリフト・ニアミス・ぶつけて壊す・宙に浮く・飛ばして走ることで溜まります。</li>
           <li><b>ドリフト</b>：スペース（スマホは「ドリフト」）でサイドブレーキ。アクセルとハンドルを入れたまま放すと、そのまま横滑りが続きます。長く滑るほど「ドリフト代」がもらえます。吹っ飛ばした車が別の車に当たると<b>玉突き</b>。</li>
           <li><b>ピタ止め</b>：光の柱の真下（白い枠）にぴったり止めるとボーナス。近づくと画面上に「ピタ止めまで ○m」のガイドが出ます。止めた位置がずれたとき（1.5m 以上）は、少し止まったままにすると停車扱いになるので、その前に動けば止め直せます。<b>定時コンボ</b>が続くほど定時ボーナスが増えます（定刻から 5 秒以内なら定時）。</li>
@@ -176,6 +187,7 @@
           <tr><th>パトカーに御用（手配度の ★ の数だけ倍）</th><td>−¥3,000〜</td></tr>
           <tr><th>パトカーに体当たり（公務執行妨害）</th><td>−¥3,000</td></tr>
         </table>
+        </details>
         <h3>操作</h3>
         <div class="controls-grid">
           <div><kbd>W</kbd>/<kbd>↑</kbd> アクセル</div>
@@ -289,6 +301,7 @@
           <table class="stops-table" id="res-stops"></table>
         </details>
         <div class="menu row-menu">
+          <button class="btn primary hidden" id="btn-next-main">次は本線に挑戦 ▶</button>
           <button class="btn primary" id="btn-retry">もう一度運行する</button>
           <button class="btn x-post" id="btn-post-x">𝕏 に投稿</button>
           <button class="btn" id="btn-share">結果を画像でシェア</button>

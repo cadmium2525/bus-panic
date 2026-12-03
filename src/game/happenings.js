@@ -98,9 +98,23 @@ export function pickSpaced(lo, hi, count, gap, rnd) {
   return offs.map((o, k) => lo + o + k * gap);
 }
 
+/** 間隔 gap で count 個入らなければ、入るところまで間隔を詰めて選ぶ */
+function pickSpacedFit(lo, hi, count, gap, rnd) {
+  while (gap > 1 && Math.floor((hi - lo) / gap) + 1 < count) gap--;
+  return pickSpaced(lo, hi, count, gap, rnd);
+}
+
+/**
+ * ハプニング（急ぎの客・個性のある乗客・ライバル）が始まる停留所の番号。
+ * 最初のいくつかの停留所は「定時とピタ止め」だけに集中できるようにする（長い路線は 3 つ、短い路線は 2 つ）
+ */
+export function eventStart(stops) {
+  return stops.length >= 12 ? 3 : stops.length >= 8 ? 2 : 1;
+}
+
 /** 急ぎの客：乗る停留所と、2 つ先の降りる停留所（終点には行かない） */
 export function planHurry(stops, rnd, count) {
-  return pickSpaced(1, stops.length - 4, count, 2, rnd).map((i) => ({ from: i, to: i + 2, state: 'waiting', deadline: 0 }));
+  return pickSpacedFit(eventStart(stops), stops.length - 4, count, 2, rnd).map((i) => ({ from: i, to: i + 2, state: 'waiting', deadline: 0 }));
 }
 
 /**
@@ -114,7 +128,7 @@ export function planSpecials(stops, rnd, counts, avoid = []) {
   const pick = (type, span, n) => {
     for (let k = 0; k < n; k++) {
       const cands = [];
-      for (let i = 1; i + span < last; i++) if (!used.has(i)) cands.push(i);
+      for (let i = eventStart(stops); i + span < last; i++) if (!used.has(i)) cands.push(i);
       if (!cands.length) return;
       const from = cands[Math.floor(rnd() * cands.length)];
       used.add(from);
@@ -129,7 +143,7 @@ export function planSpecials(stops, rnd, counts, avoid = []) {
 
 /** ライバルが現れる停留所（その停留所を発車したときに後ろから来て、2 つ先を狙う） */
 export function planRivals(stops, rnd, count) {
-  return pickSpaced(1, stops.length - 4, count, 3, rnd);
+  return pickSpacedFit(eventStart(stops), stops.length - 4, count, 3, rnd);
 }
 
 /** 停留所の枠の少し先（ライバルが止まる場所）。自分のバスが枠に入る邪魔をしないように */

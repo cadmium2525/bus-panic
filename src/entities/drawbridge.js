@@ -110,6 +110,14 @@ export class Drawbridge {
     this.timer = PHASES[0][1];
   }
 
+  /** すぐ下ろしはじめる（川に落ちたバスを待たせないように）。今の角度から下りる */
+  lowerNow() {
+    if (this.phase === 'down' || this.phase === 'lower') return;
+    const M = BRIDGE.maxAngle;
+    this.phase = 'lower';
+    this.timer = PHASES[3][1] * Math.max(0.05, this.angle / M);
+  }
+
   /** 遮断機が下りている（または下りつつある）か */
   get closed() {
     return this.phase !== 'down';

@@ -61,8 +61,8 @@ export const ROUTES = {
     icon: '🚌',
     desc: '昼の街をぐるっと 15 停留所（約 7 分）',
     stops: MAIN_STOPS,
-    // 営業所の前（東行き車線の 1 本南＝西行き車線）から西向きに出発
-    start: { c: 13, r: 4, x: 13 * TILE + 4, z: 4.5 * TILE, heading: -Math.PI / 2 },
+    // 営業所の前（東行き車線の 1 本南＝西行き車線）から西向きに出発。最初の停留所まで約 60m（慌てずに止まれる距離）
+    start: { c: 17, r: 4, x: 17 * TILE + 4, z: 4.5 * TILE, heading: -Math.PI / 2 },
     weather: null, // くじ
     scheduleMul: 1,
     rankScale: 1,
@@ -74,7 +74,7 @@ export const ROUTES = {
     icon: '🌃',
     desc: '夜の街から終電の駅へ 10 停留所（約 5 分）',
     stops: NIGHT_STOPS,
-    start: { c: 13, r: 4, x: 13 * TILE + 4, z: 4.5 * TILE, heading: -Math.PI / 2 },
+    start: { c: 17, r: 4, x: 17 * TILE + 4, z: 4.5 * TILE, heading: -Math.PI / 2 },
     weather: ['night', 'night', 'night', 'nightrain'],
     // 上級者向け：時刻表の想定速度を少し締め、S には跳ね橋ジャンプや振り切りのような「芸」が要る
     scheduleMul: 1.06,
@@ -88,7 +88,7 @@ export const ROUTES = {
     desc: 'つづら折りの峠を上って下る 10 停留所（約 5 分）',
     stops: TOUGE_STOPS,
     // 稲荷神社の手前（東行き車線）から東向きに出発
-    start: { c: 41, r: 3, x: 41 * TILE + 4, z: 3.5 * TILE, heading: Math.PI / 2 },
+    start: { c: 40, r: 3, x: 40 * TILE + 4, z: 3.5 * TILE, heading: Math.PI / 2 },
     weather: ['day', 'day', 'dusk', 'rain'],
     scheduleMul: 1.06,
     rankScale: 0.85,

@@ -18,7 +18,13 @@ export const HINTS = {
   bridge: '跳ね橋が上がる！ 遮断機の手前で止まって待てば、待った秒数だけ時刻表をずらす（遅れにならない）。上がりかけの橋なら勢いで飛べるが、上がりきった橋は限界突破でないと届かない（最大 +¥6,000）。届かなければ川へドボン',
   ramp: '黄色と黒のジャンプ台！ 速く突っ込むほど遠くへ飛べる（ジャンプ代 最大 ¥3,000）',
   drift: 'スペース（スマホは「ドリフト」）でサイドブレーキ。アクセルとハンドルを入れたまま放すと、そのまま滑り続けます',
+  // 暴走モード用（停留所の話はしない）
+  rampStart: '暴走モード！ 2 分間、街の物を壊しまくれ。違う種類の物を続けて壊すとコンボ倍率アップ',
+  rampPolice: 'パトカーに追われている間は破壊点 2 倍！ 止まると御用（コンボが途切れて減点）。遠くへ離れるか路地に逃げ込めば振り切れてボーナス',
 };
+
+/** 暴走モードで出すヒント（停留所・時刻表の話は出さない。null は出さない） */
+export const RAMPAGE_HINTS = { start: 'rampStart', police: 'rampPolice', stopZone: null, late: null, pita: null, rival: null, hurry: null, closure: null, bridge: null, penalty: null, brake: null };
 
 function read() {
   try {

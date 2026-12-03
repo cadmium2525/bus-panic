@@ -120,7 +120,7 @@ export const RANKS = [
 // 入門コース：営業所前 → 銀座商店街 → 市役所前 → 限界小学校前 → 限界駅（約 2 分）
 export const INTRO = {
   course: [0, 1, 2, 3, 14],
-  timeLimitMarginSec: 50,
+  timeLimitMarginSec: 80, // 初めての人が道に迷っても終点まで行けるくらい
   ranks: [
     { rank: 'S', min: 21000, comment: '即戦力。明日から本線をお願いします。' },
     { rank: 'A', min: 16000, comment: '筋がいい。研修はもう十分。' },
@@ -150,10 +150,11 @@ export const BUS = {
   height: 3.1,
   wheelBase: 5.6,
   maxSpeed: 25, // m/s（抵抗とつり合って ≒ 85km/h 前後）
-  maxReverse: 4.2,
+  maxReverse: 3.2, // m/s（≒ 11km/h。行き過ぎた停留所へ戻りやすい速さ）
   accel: 6.2,
   brake: 13,
   reverseAccel: 2.4,
+  reverseStop: 3.2, // バック中にペダルを離したときの減速（m/s²）。離せばすぐ止まる
   drag: 0.04,
   rolling: 0.45,
   maxSteer: 0.62, // rad

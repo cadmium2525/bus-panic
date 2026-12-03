@@ -366,7 +366,8 @@ export class Bus {
     if (input.brake && !input.hold && vf > 0.4) this.brakeHold += dt;
     else this.brakeHold = 0;
     // 踏み始めは弱く（軽く踏めば微調整できる）、1 秒ほど踏み続けると最大
-    const brakeForce = BUS.brake * this.tuning.brake * (0.25 + 0.75 * Math.pow(Math.min(1, this.brakeHold / 1.0), 1.6));
+    // 踏み始めから 45% は効き、0.6 秒で最大に（踏み続けると急ブレーキ判定に入る強さ）
+    const brakeForce = BUS.brake * this.tuning.brake * (0.45 + 0.55 * Math.pow(Math.min(1, this.brakeHold / 0.6), 1.2));
     if (input.brake && !input.hold) {
       if (vf > 0.4) along -= brakeForce * (0.85 + 0.15 * loadK);
       else if (!input.throttle && (this.reverseHold > 0.35 || vf < -0.4)) along -= vf > -BUS.maxReverse ? BUS.reverseAccel : 0;
@@ -400,7 +401,8 @@ export class Bus {
     const resist = BUS.rolling + BUS.drag * Math.abs(vf) + (input.handbrake ? (input.throttle ? 0.8 : 2.6) : 0);
     if (!input.throttle && !boost && !(input.brake && vf <= 0.4)) {
       if (vf > 0) vf = Math.max(0, vf - resist * dt);
-      else if (vf < 0) vf = Math.min(0, vf + resist * dt);
+      // バック中にペダルを離すと、すぐ止まる（行き過ぎた停留所に戻るとき、↓を離すだけで止められる）
+      else if (vf < 0) vf = Math.min(0, vf + (resist + (this.airborne ? 0 : BUS.reverseStop)) * dt);
     } else {
       vf -= Math.sign(vf) * BUS.drag * Math.abs(vf) * dt;
     }

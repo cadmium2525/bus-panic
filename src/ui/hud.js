@@ -185,7 +185,7 @@ export class Hud {
   }
 
   /** ピタ止めのガイド。ahead: 目標までの残り（負 = 手前、正 = 行き過ぎ）、null で非表示 */
-  pitaGuide(ahead, farFromCurb = false) {
+  pitaGuide(ahead, farFromCurb = false, back = null) {
     const g = this.el.pg;
     if (ahead == null) {
       if (!this._last.pgHidden) {
@@ -203,16 +203,16 @@ export class Hud {
     this._last.pgHidden = false;
     const near = Math.abs(ahead) <= 0.6;
     const over = ahead > 0.6;
-    let text = near ? 'ここで止まる！' : over ? `${ahead.toFixed(1)}m 行き過ぎ` : `ピタ止めまで ${(-ahead).toFixed(1)}m`;
+    let text = near ? 'ここで止まる！' : over ? `${ahead.toFixed(1)}m 行き過ぎ${back ? `\n${back}でバック（離すと止まる）` : ''}` : `ピタ止めまで ${(-ahead).toFixed(1)}m`;
     if (farFromCurb) text += ' ←寄せて';
     this._set('pgLabel', g.label, text);
-    const cls = 'pita-guide' + (near ? ' near' : over ? ' over' : '');
+    const cls = 'pita-guide' + (near ? ' near' : over ? ' over' : '') + (back ? ' back' : '');
     // className を書き換えると hidden も外れる
     if (this._last.pgCls !== cls) {
       this._last.pgCls = cls;
       g.root.className = cls;
     }
-    const x = Math.max(0, Math.min(100, 80 + ahead * 4));
+    const x = Math.max(0, Math.min(100, 80 + Math.min(ahead, 5) * 4));
     g.bus.style.left = `${x.toFixed(1)}%`;
   }
 
