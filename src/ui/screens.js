@@ -510,6 +510,9 @@ export class Screens {
       `<tr><td>路面へ復帰</td><td>${c.reset}回</td><td class="minus">${formatYen(-c.reset * 1000)}</td></tr>` +
       `<tr><td>急ブレーキ</td><td>${c.brake || 0}回</td><td class="minus">${formatYen(-(c.brake || 0) * 300)}</td></tr>` +
       `<tr><td>踏切無視</td><td>${c.crossing || 0}回</td><td class="minus">${formatYen(-(r.crossingFine || 0))}</td></tr>` +
+      (r.crossOk || r.crossSkips
+        ? `<tr><td>踏切の一時停止（ヨシ ${r.crossOk || 0}回）</td><td>違反 ${r.crossSkips || 0}回</td><td class="minus">${formatYen(-(r.crossStopFine || 0))}</td></tr>`
+        : '') +
       (c.vip ? `<tr><td>VIP からクレーム</td><td>${c.vip}回</td><td class="minus">${formatYen(-(r.vipFine || 0))}</td></tr>` : '') +
       (c.police ? `<tr><td>パトカーに御用</td><td>${c.police}回</td><td class="minus">${formatYen(-(r.policeFine || 0))}</td></tr>` : '') +
       (c.splash ? `<tr><td>川へ転落</td><td>${c.splash}回</td><td class="minus">${formatYen(-(r.splashFine || 0))}</td></tr>` : '') +

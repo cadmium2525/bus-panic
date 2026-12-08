@@ -126,9 +126,9 @@ export function railCrossings(p) {
   return n;
 }
 
-/** 時刻表に載せる区間の秒数：走行 ＋ 踏切待ちの余裕 ＋ 終点のロータリーに入る分 */
+/** 時刻表に載せる区間の秒数：走行 ＋ 踏切の一時停止と電車待ちの余裕 ＋ 終点のロータリーに入る分 */
 export function legSeconds(p, stop, mul) {
-  return legTime(p, mul) + railCrossings(p) * RULES.crossingSlackSec + (stop && stop.terminal ? RULES.terminalExtraSec : 0);
+  return legTime(p, mul) + railCrossings(p) * (RULES.crossingSlackSec + RULES.crossingStopSec) + (stop && stop.terminal ? RULES.terminalExtraSec : 0);
 }
 
 /** 時刻表に載せる停車時間（待っている客が全員乗った場合の乗降時間） */

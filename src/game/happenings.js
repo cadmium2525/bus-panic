@@ -194,6 +194,7 @@ export class Rival {
     this.bus.vz = Math.cos(h) * speed;
     this.ap = new Autopilot({ cruise: 13.5, turnSpeed: 7.5, decel: 7 });
     this.ap.railway = this.railway;
+    this.ap.rail = this.rail;
     this.ap.traffic = this.traffic;
     // 自分のバスには追突しない（止まっていれば横をすり抜けて追い越す）
     this.ap.others = this.player ? [this.player] : null;

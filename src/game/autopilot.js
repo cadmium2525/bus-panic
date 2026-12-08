@@ -2,6 +2,7 @@
 // 経路探索した車線タイルの中心を pure pursuit で追従する。
 import { TILE, shortestPath, tileCenter } from '../world/map.js';
 import { inZone, approachPath, headingDir } from './stops.js';
+import { crossingStopLimit } from '../entities/railway.js';
 
 export class Autopilot {
   constructor({ alleys = false, cruise = 15, turnSpeed = 6.5, decel = 6 } = {}) {
@@ -95,6 +96,8 @@ export class Autopilot {
       const d = this.railway.shouldStop(bus.x, bus.z, bus.h) - 5.5;
       if (d < 30) vt = Math.min(vt, Math.max(0, Math.sqrt(2 * this.decel * Math.max(0, d - 0.5)) - 0.4));
     }
+    // 踏切の手前では一度止まる（一時停止）。rail（Railway）を渡されたときだけ
+    if (this.rail) vt = Math.min(vt, crossingStopLimit(this, this.rail.approach(bus.x, bus.z, bus.h), 5.25, bus.speed, dt, Math.min(this.decel, 4.5), 0.5));
     // 前を同じ向きに走る車に追突しない（traffic を渡されたときだけ）。
     // 交差する車はバスを待ってくれるので見ない（見るとお互いに譲り合って動けなくなる）。長く待ったら気にせず進む
     if (this.traffic) {

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { MeshBuilder } from '../world/meshBuilder.js';
 import { TILE, tileAt, T, isMainType, shortestPath, tileCenter } from '../world/map.js';
+import { crossingStopLimit } from './railway.js';
 
 const LEN = 4.8, WID = 1.8;
 
@@ -79,15 +80,29 @@ export class Police {
   }
 
   start(x, z, h, speed = 12) {
-    Object.assign(this, { x, z, h, y: 0, speed, state: 'chase', path: null, replan: 0, t: 0, gaveUp: false, waiting: false, arrestBus: null });
+    // 見張りの場所から追いかけはじめるときは、すぐ前の踏切で止まり直さない（_cs を消さない）
+    const fromWatch = this.state === 'watch';
+    Object.assign(this, { x, z, h, y: 0, speed, state: 'chase', path: null, replan: 0, t: 0, gaveUp: false, waiting: false, arrestBus: null, watchKey: null, pullOut: fromWatch ? 4 : 0 });
+    if (!fromWatch) this._cs = null;
     this.group.visible = true;
     this.body.quaternion.identity();
     this.proxy.solid = true;
     this._sync();
   }
 
+  /** 見張り：踏切のそばの路肩に止まって、一時停止しない車を見ている（赤色灯は消したまま） */
+  watch(x, z, h, key) {
+    Object.assign(this, { x, z, h, y: 0, speed: 0, state: 'watch', watchKey: key, path: null, t: 0, gaveUp: false, waiting: false, arrestBus: null, _cs: null });
+    this.group.visible = true;
+    this.body.quaternion.identity();
+    this.proxy.solid = true;
+    this.y = this.groundFn ? Math.max(0, this.groundFn(x, z)) : 0;
+    this._sync();
+  }
+
   stop() {
     this.state = 'off';
+    this.watchKey = null;
     this.group.visible = false;
     this.proxy.solid = false;
   }
@@ -142,7 +157,7 @@ export class Police {
 
   /** バスに吹っ飛ばされた */
   knock(vx, vz, vy) {
-    if (this.state !== 'chase') return;
+    if (this.state !== 'chase' && this.state !== 'watch') return;
     this.state = 'fly';
     this.vx = vx;
     this.vz = vz;
@@ -188,8 +203,24 @@ export class Police {
       this._sync(dt);
       return;
     }
+    if (this.state === 'watch') {
+      this._sync(dt);
+      return;
+    }
     if (this.state !== 'chase') return;
     this.t += dt;
+    // 見張りの場所から追いはじめるときは、バスが横を通り過ぎてから路肩を出る（目の前に飛び出さない）
+    if (this.pullOut > 0) {
+      this.pullOut -= dt;
+      // パトカーがまだバスの前か横にいる（バスの進む向きで 8m 以上後ろになっていない）うちは待つ
+      const ahead = (this.x - target.x) * Math.sin(target.h || 0) + (this.z - target.z) * Math.cos(target.h || 0);
+      if (this.pullOut > 0 && ahead > -8 && Math.hypot(target.x - this.x, target.z - this.z) < 45) {
+        this.speed = 0;
+        this._sync(dt);
+        return;
+      }
+      this.pullOut = 0;
+    }
     this.replan -= dt;
     if (this.replan <= 0 || !this.path) {
       this.replan = 0.6;
@@ -225,6 +256,15 @@ export class Police {
     if (this.stopper) {
       const ds = this.stopper.shouldStop(this.x, this.z, this.h);
       if (ds < 30) vt = Math.min(vt, Math.max(0, ds - 3) * 0.9);
+    }
+    // 追跡中でも、踏切の手前では一度止まって左右を確かめる（そのぶんバスとの差が開く）
+    this.crossStop = false;
+    if (this.rail) {
+      const lim = crossingStopLimit(this, this.rail.approach(this.x, this.z, this.h), LEN / 2, this.speed, dt, 7, 1.2);
+      if (lim < vt) {
+        vt = lim;
+        this.crossStop = true;
+      }
     }
     this.speed += Math.max(-12 * dt, Math.min(7 * dt, vt - this.speed));
     const nfx = Math.sin(this.h), nfz = Math.cos(this.h);

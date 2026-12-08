@@ -146,6 +146,10 @@ export class Game {
     this.rival.bus.groundFn = groundAt;
     this.police = new Police(this.scene);
     this.police.stopper = this.stopper;
+    // 踏切の一時停止：車・ライバル・パトカーも停止線の手前で一度止まる
+    this.police.rail = this.railway;
+    this.traffic.rail = this.railway;
+    this.rival.rail = this.railway;
     this.police.groundFn = groundAt;
     this.rival.traffic = this.traffic;
     this.rival.player = this.bus;
@@ -167,6 +171,7 @@ export class Game {
       : null;
     if (this.autopilot && !ap.includes('wild')) {
       this.autopilot.railway = this.stopper;
+      this.autopilot.rail = this.railway;
       this.autopilot.traffic = this.traffic;
     }
 
@@ -505,23 +510,23 @@ export class Game {
       if (run.boosting) this._heat(POLICE.boost * dt);
     }
     if (!chasing0 && kmh < 60) run.heat = Math.max(0, run.heat - POLICE.cool * dt);
-    const stars = run.heat >= 90 ? 3 : run.heat >= 60 ? 2 : run.heat >= 30 ? 1 : 0;
+    const stars = this._stars();
     if (stars > run.stars && chasing0) this.hud.toast(`手配度 ${'★'.repeat(stars)}！ パトカーが速くなった`, 'bad');
     run.stars = stars;
     // 乗降中・停留所に止まりかけ・遮断機の前で待っている間は、パトカーは手を出さない
     const atStop = run.stops[run.next] && inZone(this.stops[run.next], bus.x, bus.z) && bus.speed < 4;
     const gateWait = bus.speed < 3.5 && this.stopper.shouldStop(bus.x, bus.z, bus.h) < 45;
-    const hold = run.serving >= 0 || atStop || gateWait;
+    // 踏切の手前で一時停止している（しようとしている）間も手を出さない
+    const crossWait = bus.speed < 3.5 && run.crApproach && run.crApproach.dist - BUS.length / 2 < 15;
+    const hold = run.serving >= 0 || atStop || gateWait || crossWait;
+    // 見張り：次に渡る踏切のそばで待ち構える
+    this._updateWatch();
     // 出動（バスの後ろ 40m 以上離れたところから。近くにしか出られなければ少し待つ）
     if (stars >= 1 && !chasing0 && P.state !== 'fly' && run.serving < 0 && !hold && run.policeCd < run.t) {
       const spot = spotBehind(bus, 70, 40);
       if (spot) {
         P.start(spot.x, spot.z, spot.h, Math.min(14, bus.speed));
-        run.chase = { farT: 0, alleyT: 0, bustT: 0, dist: 70, grace: run.t + 2, waitTold: false };
-        this.audio.startLoop('siren');
-        this.hud.big('パトカー出動！', `手配度 ${'★'.repeat(stars)}　追われている間は稼ぎ 2 倍！`, 2, 'bad');
-        this._hint('police');
-        if (run.onboard > 0) this._voice('police', 1, true);
+        this._chaseBegin(stars);
       }
     }
     if (P.state !== 'off') P.update(dt, bus, POLICE.speed[Math.max(1, stars)], this.traffic, hold);
@@ -553,6 +558,79 @@ export class Game {
     if (run.chase.farT > POLICE.escapeSec || run.chase.alleyT > POLICE.alleySec) this._escaped(Math.max(1, stars), inAlley ? 'alley' : 'far');
   }
 
+  /** 手配度の ★ の数 */
+  _stars() {
+    const h = this.run.heat;
+    return h >= 90 ? 3 : h >= 60 ? 2 : h >= 30 ? 1 : 0;
+  }
+
+  /** 追跡を始める（パトカーはもう走りだしている）。watch：踏切の見張りに見つかった */
+  _chaseBegin(stars, watch = false) {
+    const run = this.run;
+    run.stars = stars;
+    run.chase = { farT: 0, alleyT: 0, bustT: 0, dist: watch ? 20 : 70, grace: run.t + 2, waitTold: false };
+    this.audio.startLoop('siren');
+    if (watch) this.hud.big('見つかった！', '踏切で一時停止しなかった　追われている間は稼ぎ 2 倍！', 2, 'bad');
+    else this.hud.big('パトカー出動！', `手配度 ${'★'.repeat(stars)}　追われている間は稼ぎ 2 倍！`, 2, 'bad');
+    this._hint('police');
+    if (run.onboard > 0) this._voice('police', 1, true);
+  }
+
+  /** 順路で渡る踏切（向きつき）と、そのうち見張りのパトカーがいる踏切 */
+  _planCrossings(run, mods) {
+    const out = [];
+    run.course.forEach((i, k) => {
+      const ps = k ? this.stops[run.course[k - 1]] : null;
+      const p = legPath(ps, this.stops[i], run.blocked) || legPath(ps, this.stops[i]);
+      if (!p) return;
+      for (let j = 1; j < p.path.length; j++) {
+        const a = p.path[j - 1], b = p.path[j];
+        if (!RAIL.rows.includes(b.r) || RAIL.rows.includes(a.r)) continue;
+        const x = (b.c + 0.5) * TILE;
+        const c = this.railway.crossings.find((cc) => x > cc.x0 && x < cc.x1);
+        if (c) out.push({ c, dir: b.r > a.r ? 1 : -1, leg: k, passed: false, watched: false });
+      }
+    });
+    // 見張りは踏切ごとに半分くらいの確率（警察24時は全部）。順路に踏切があれば少なくとも 1 か所。挑戦状の相手とも同じ
+    if (run.policeOn && !run.rampage && run.mode !== 'intro') {
+      const rnd = seededRandom((run.seed ^ 0x2c1b3a) >>> 0);
+      const uniq = [...new Set(out.map((e) => e.c))];
+      const watched = new Set(uniq.filter(() => rnd() < ((mods.heatMult || 1) > 1 ? 1 : POLICE.watchChance)));
+      if (!watched.size && uniq.length) watched.add(uniq[Math.floor(rnd() * uniq.length)]);
+      for (const e of out) e.watched = watched.has(e.c);
+    }
+    return out;
+  }
+
+  /** 見張りのパトカーが止まる場所：踏切を渡った先の路肩（南側・東の端） */
+  _watchSpot(c) {
+    return { x: c.x1 - 1.2, z: RAIL.z1 + 9, h: 0 };
+  }
+
+  /** いま、この踏切を見張っているパトカー（いなければ null） */
+  _watcherAt(c) {
+    const P = this.police;
+    return P.state === 'watch' && P.watchKey === c.x0 && Math.hypot(P.x - this.bus.x, P.z - this.bus.z) < 95 ? P : null;
+  }
+
+  /** 次に渡る踏切に見張りがいるなら、そのそばにパトカーを置く（バスから見えないくらい離れているときだけ動かす） */
+  _updateWatch() {
+    const run = this.run;
+    const P = this.police;
+    const bus = this.bus;
+    if (!run.crossPlan.length || run.rampage) return;
+    const leg = run.course.indexOf(run.next);
+    const next = run.crossPlan.find((e) => !e.passed && e.leg >= leg);
+    const target = next && next.watched ? next.c : null;
+    if (P.state === 'watch') {
+      if ((!target || P.watchKey !== target.x0) && Math.hypot(P.x - bus.x, P.z - bus.z) > 90) P.stop();
+      return;
+    }
+    if (P.state !== 'off' || !target || run.policeCd > run.t) return;
+    const sp = this._watchSpot(target);
+    if (Math.hypot(sp.x - bus.x, sp.z - bus.z) > 90) P.watch(sp.x, sp.z, sp.h, target.x0);
+  }
+
   _busted(stars) {
     const run = this.run;
     const bus = this.bus;
@@ -576,8 +654,14 @@ export class Game {
     }
     const fine = POLICE.bustFine * stars * run.mods.fineMult;
     run.ledger.chargeEvent('police', fine, 'パトカーに御用', run.t);
+    // 見られていた踏切の一時停止違反は、ここでまとめて払う
+    const tk = run.tickets;
+    run.tickets = 0;
+    const tf = tk * POLICE.stopFine * run.mods.fineMult;
+    if (tk) run.ledger.chargeEvent('crossStop', tf, `踏切一時停止違反 ×${tk}`, run.t);
     // 金額は見出しに出すので、バスの上には重ねて出さない
-    this.hud.big('御用！', `パトカーに捕まった −¥${fine.toLocaleString()}`, 2, 'bad');
+    if (tk) this.hud.big('御用！', `−¥${(fine + tf).toLocaleString()}（踏切の一時停止違反 ${tk} 件を含む）`, 2.2, 'bad');
+    else this.hud.big('御用！', `パトカーに捕まった −¥${fine.toLocaleString()}`, 2, 'bad');
     this._highlight('パトカーに御用', 45, 2.5, 0.2, 'police');
   }
 
@@ -595,7 +679,10 @@ export class Game {
     if (run.rampage) run.rampage.points += bonus * 2;
     else run.skill += bonus;
     const why = how === 'alley' ? '路地でまいた' : how === 'bridge' ? '跳ね橋を飛んでまいた' : 'パトカーを置き去り';
-    this.hud.big('振り切った！', `${why}　+¥${bonus.toLocaleString()}`, 2, 'good');
+    // 振り切れば、見られていた一時停止違反は帳消し
+    const tk = run.tickets;
+    run.tickets = 0;
+    this.hud.big('振り切った！', `${why}　+¥${bonus.toLocaleString()}${tk ? `　違反 ${tk} 件は帳消し` : ''}`, 2, 'good');
     this._floatWorld(bus.x, 4, bus.z, `振り切り +¥${bonus.toLocaleString()}`, 'pita');
     this._floatWorld(this.police.x, 3, this.police.z, 'あきらめた…', 'fine');
     if (stars >= 3) this._unlock('escape3');
@@ -607,7 +694,7 @@ export class Game {
     const run = this.run;
     const bus = this.bus;
     const P = this.police;
-    if (!run || this.state !== 'playing' || P.state !== 'chase') return;
+    if (!run || this.state !== 'playing' || (P.state !== 'chase' && P.state !== 'watch')) return;
     const toward = -(bus.vx * hit.nx + bus.vz * hit.nz);
     if (bus.speed < 7 || toward < 4) return;
     P.knock(bus.vx * 0.8 - hit.nx * 6, bus.vz * 0.8 - hit.nz * 6, 6 + bus.speed * 0.4);
@@ -750,6 +837,13 @@ export class Game {
       closures,
       blocked: new Set(closures.flatMap((c) => c.seg.tiles)),
       crossingFines: 0,
+      crossOk: 0, // 踏切で一時停止して渡った回数
+      crossSkips: 0, // 一時停止しなかった回数
+      tickets: 0, // パトカーに見られた一時停止違反（御用でまとめて払う。振り切れば帳消し）
+      crStopped: null,
+      crApproach: null,
+      crossPlan: [],
+      policeRnd: seededRandom((seed ^ 0x3d4f11) >>> 0), // 通報されるかどうか（挑戦状の相手とも同じ）
       rampage: rampage ? { points: 0, chain: 0, lastHitT: -99, maxChain: 0, destroyed: 0, lastKind: '' } : null,
       ledger: new PenaltyLedger(),
       limit: rampage ? RAMPAGE.seconds : lastStop.scheduled + (intro ? INTRO.timeLimitMarginSec : RULES.timeLimitMarginSec),
@@ -813,6 +907,8 @@ export class Game {
       const p = legPath(ps, s, this.run.blocked) || legPath(ps, s, this.run.blocked, true) || legPath(ps, s);
       this.run.stops[i].legPlan = legSeconds(p, s);
     });
+    // 順路で渡る踏切と、見張りのパトカーがいる踏切
+    this.run.crossPlan = this._planCrossings(this.run, mods);
     // 個性のある乗客（VIP・修学旅行の団体・スリル好き）
     this.run.specials = rampage ? [] : planSpecials(this.stops, rnd, mods, this.run.hurry.map((h) => h.from));
     for (const sp of this.run.specials) {
@@ -1015,11 +1111,12 @@ export class Game {
     this.ghost.setData(null);
     this.hud.dwell(null);
     this.hud.pitaGuide(null);
+    this.hud.crossGuide(null);
     this.hud.speedLines(0);
     const allStops = reason === 'clear' && run.stops.every((s) => s.status === 'done' || s.status === 'off');
     const ledger = run.ledger;
     const damage = ledger.total((it) => ['cone', 'sign', 'guardrail', 'car'].includes(it.kind));
-    const other = ledger.total((it) => ['reset', 'impact', 'brake', 'crossing', 'train', 'vip', 'police', 'splash'].includes(it.kind));
+    const other = ledger.total((it) => ['reset', 'impact', 'brake', 'crossing', 'crossStop', 'train', 'vip', 'police', 'splash'].includes(it.kind));
     const score = run.rampage
       ? { total: run.rampage.points, fare: 0, onTimeBonus: 0, skillBonus: 0, tips: 0, allStopsBonus: 0, damage: 0, other: 0 }
       : computeScore({ fare: run.fare, onTimeBonus: run.bonus, skillBonus: run.skill, makiBonus: run.maki, tips: run.tips, allStops, damage, other });
@@ -1079,6 +1176,7 @@ export class Game {
         reset: ledger.count('reset'),
         brake: ledger.count('brake'),
         crossing: ledger.count('crossing'),
+        crossStop: ledger.count('crossStop'),
         train: ledger.count('train'),
         vip: ledger.count('vip'),
         police: ledger.count('police'),
@@ -1098,6 +1196,9 @@ export class Game {
         car: ledger.total((it) => it.kind === 'car'),
       },
       crossingFine: ledger.total((it) => it.kind === 'crossing'),
+      crossStopFine: ledger.total((it) => it.kind === 'crossStop'),
+      crossOk: run.crossOk,
+      crossSkips: run.crossSkips,
       time: run.t,
       maxSpeedKmh: Math.round(run.maxSpeed * 3.6),
     };
@@ -1539,15 +1640,25 @@ export class Game {
     const run = this.run;
     const bus = this.bus;
     const cr = this.railway.crossingAt(bus.x, bus.z);
-    // 踏切に入った瞬間の遮断機の状態を覚えておく（渡っている途中で鳴り始めたら、そのまま渡りきってよい）
-    if (cr !== run.crNow) {
-      run.crNow = cr;
-      run.crEnterGate = cr && cr.warn ? cr.gate : 0;
-    }
     // 電車にはねられたあと、線路の上にいる間は同じ事故を二度数えない（線路から出るまで延長）
     if ((this._trainCd || 0) > run.t && bus.z > RAIL.z0 - 3 && bus.z < RAIL.z1 + 3) this._trainCd = run.t + 1.5;
     // 電車にはね飛ばされている間は踏切無視に数えない
     const knocked = bus.knockT > 0 || bus.airborne || (this._trainCd || 0) > run.t;
+    // 一時停止：停止線の手前（バスの前の端から 15m 以内）で完全に止まったら記録
+    const ap = this.railway.approach(bus.x, bus.z, bus.h);
+    const front = ap ? ap.dist - BUS.length / 2 : Infinity;
+    run.crApproach = ap && front < 45 && front > -3 ? ap : null;
+    if (ap && front < 15 && front > -2.5 && bus.speed < 0.3 && !(run.crStopped && run.crStopped.key === ap.key)) {
+      run.crStopped = { key: ap.key, t: run.t };
+      if (!run.rampage && !ap.c.warn) this._floatWorld(bus.x, 4.2, bus.z, '右よし、左よし！', 'pita');
+    }
+    // 踏切に入った瞬間の遮断機の状態を覚えておく（渡っている途中で鳴り始めたら、そのまま渡りきってよい）
+    if (cr !== run.crNow) {
+      const entering = cr && !run.crNow;
+      run.crNow = cr;
+      run.crEnterGate = cr && cr.warn ? cr.gate : 0;
+      if (entering) this._enterCrossing(cr, knocked);
+    }
     if (cr && cr.warn && run.crEnterGate > 0.25 && bus.speed > 1 && !cr.violated && !knocked) {
       cr.violated = true;
       cr.broken = true;
@@ -1570,8 +1681,87 @@ export class Game {
       run.hornT = run.t + 6;
       this.audio.play('train_horn', { volume: 0.9 });
     }
-    // 鳴っている踏切に近づいたらヒント
-    if (this.railway.nearestWarn(bus.x, bus.z) < 45) this._hint('crossing');
+    // 踏切に近づいたらヒント（一時停止のルール）
+    if ((run.crApproach && front < 50) || this.railway.nearestWarn(bus.x, bus.z) < 45) this._hint('crossStop');
+  }
+
+  /** 踏切に入った：停止線の手前で一時停止していたか */
+  _enterCrossing(cr, knocked) {
+    const run = this.run;
+    const bus = this.bus;
+    const fz = Math.cos(bus.h);
+    const vf = bus.vx * Math.sin(bus.h) + bus.vz * fz;
+    // 吹っ飛ばされた・横向き・後ろ向きに入ったときは数えない
+    if (knocked || Math.abs(fz) < 0.6 || vf < 0.5) return;
+    const dir = fz > 0 ? 1 : -1;
+    const key = this.railway.keyFor(cr, dir);
+    const plan = run.crossPlan.find((e) => !e.passed && e.c === cr && e.dir === dir);
+    if (plan) plan.passed = true;
+    const ok = run.crStopped && run.crStopped.key === key && run.t - run.crStopped.t < 40;
+    run.crStopped = null;
+    if (run.rampage) return;
+    if (ok) this._crossOk(cr);
+    else this._crossSkip(cr);
+  }
+
+  /** 一時停止してから渡った（見張りのパトカーの前なら模範運転） */
+  _crossOk(cr) {
+    const run = this.run;
+    const bus = this.bus;
+    run.crossOk++;
+    const watcher = this._watcherAt(cr);
+    const bonus = RULES.crossStopBonus + (watcher ? RULES.crossWatchBonus : 0);
+    run.skill += bonus;
+    this._floatWorld(bus.x, 3.6, bus.z, `${watcher ? '模範運転！' : '一時停止ヨシ！'} +¥${bonus.toLocaleString()}`, 'pita');
+    if (watcher) this._floatWorld(watcher.x, 3, watcher.z, 'よろしい', 'pita');
+    this.audio.play('coin', { volume: 0.6 });
+  }
+
+  /** 一時停止しないで踏切に入った：見張りのパトカーに見られたら追われる。見られていなくても手配度が上がる */
+  _crossSkip(cr) {
+    const run = this.run;
+    const bus = this.bus;
+    const P = this.police;
+    run.crossSkips++;
+    // 遮断機を突破したときは、そちらの罰金と知らせを出す
+    const barrier = cr.warn && run.crEnterGate > 0.25;
+    if (!run.policeOn) {
+      if (!barrier) {
+        this.hud.toast('踏切の手前では一時停止！ 停止線の手前で止まってから渡ろう', 'warn');
+        this._floatWorld(bus.x, 3.4, bus.z, '一時停止して！', 'fine');
+      }
+      return;
+    }
+    const watcher = this._watcherAt(cr);
+    const chasing = P.state === 'chase';
+    this._heat(POLICE.noStop);
+    if (watcher || chasing) run.tickets++;
+    this._voice('crossing', 1, true);
+    if (watcher) {
+      // 見張りのパトカーが赤色灯をつけて追ってくる（少なくとも ★1）
+      run.heat = Math.max(run.heat, 30);
+      this._floatWorld(P.x, 3.4, P.z, 'そこのバス、止まりなさい！', 'fine big');
+      P.start(P.x, P.z, P.h, 0);
+      this._chaseBegin(Math.max(1, this._stars()), true);
+      this._highlight('踏切の見張りに見つかる', 40, 2.5, 0.2, 'police');
+      return;
+    }
+    // 見張りがいなくても、ときどき通報されてパトカーが出動する（後ろから追ってくる）
+    if (!chasing && !barrier && run.policeRnd() < POLICE.reportChance && P.state !== 'fly' && run.policeCd < run.t) {
+      const spot = spotBehind(bus, 70, 40);
+      if (spot) {
+        run.heat = Math.max(run.heat, 30);
+        run.tickets++;
+        P.start(spot.x, spot.z, spot.h, Math.min(14, bus.speed));
+        this._chaseBegin(Math.max(1, this._stars()));
+        this.hud.toast('踏切で一時停止しなかったのを通報された！', 'bad');
+        return;
+      }
+    }
+    if (barrier) return;
+    if (chasing) this.hud.toast(`一時停止違反！（追跡中の違反 ${run.tickets} 件。捕まると 1 件 −¥${POLICE.stopFine.toLocaleString()}）`, 'bad');
+    else this.hud.toast('踏切で一時停止しなかった！ 今回は見られていなかったが、手配度が上がった', 'warn');
+    this._floatWorld(bus.x, 3.4, bus.z, '一時停止違反', 'fine big');
   }
 
   // ---------------- 天気 ----------------
@@ -2628,7 +2818,9 @@ export class Game {
     this.hud.missions(this._missions());
     // ピタ止めのガイド（停留所の手前 26m から。行き過ぎたときは 40m 先まで「バックで戻れる」を出す）
     const over = this.state === 'playing' ? this._overshoot(s, st) : null;
+    let pgOn = false;
     if (this.state === 'playing' && st.status === 'pending' && run.serving < 0 && s.target && (dist < 26 || over != null)) {
+      pgOn = true;
       const err = stopError(s, bus.x, bus.z);
       // 終点のロータリーは入ってくる向きが決まらないので、距離だけで案内
       const ahead = s.terminal ? -dist : this._pitaAhead(s, err);
@@ -2639,6 +2831,17 @@ export class Game {
         this.hud.toast('行き過ぎ！ バックで戻れます', 'warn');
       }
     } else this.hud.pitaGuide(null);
+    // 踏切の一時停止ガイド（ピタ止めのガイドが出ていないとき）
+    const ca = this.state === 'playing' && !pgOn ? run.crApproach : null;
+    if (ca) {
+      this.hud.crossGuide({
+        dist: ca.dist - BUS.length / 2,
+        ok: !!(run.crStopped && run.crStopped.key === ca.key),
+        warn: ca.c.warn,
+        // 見張りのパトカーが目に入る距離（約 60m）まで来たら知らせる
+        watched: run.policeOn && !!this._watcherAt(ca.c) && Math.hypot(this.police.x - bus.x, this.police.z - bus.z) < 62,
+      });
+    } else this.hud.crossGuide(null);
     this.minimap.draw({
       route: this._route,
       bus: { x: bus.x, z: bus.z, h: bus.h },
@@ -2672,7 +2875,7 @@ export class Game {
       }
     }
     if (this.police.state === 'chase' && run.chase) {
-      out.push({ p: 0, cls: 'police', text: `🚨 追跡中 ${'★'.repeat(Math.max(1, run.stars))}　稼ぎ2倍！ ${Math.round(run.chase.dist)}m` });
+      out.push({ p: 0, cls: 'police', text: `🚨 追跡中 ${'★'.repeat(Math.max(1, run.stars))}　稼ぎ2倍！ ${Math.round(run.chase.dist)}m${run.tickets ? `　違反${run.tickets}件` : ''}` });
     } else if (run.heat >= 10) {
       out.push({ p: 6, cls: 'police dim', text: `👮 手配度 ${Math.round(run.heat)}/30` });
     }

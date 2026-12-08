@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { MeshBuilder } from '../world/meshBuilder.js';
 import { TILE, tileAt, T, tileAtWorld } from '../world/map.js';
+import { crossingStopLimit } from './railway.js';
 
 const LANE = 4; // 道路中心から車線中心まで
 
@@ -353,6 +354,14 @@ export class Traffic {
           const d = this.railway.shouldStop(car.x, car.z, car.h) - car.spec.len / 2;
           if (d < 18) {
             target = Math.min(target, Math.max(0, (d - 0.5) * 1.2));
+            atCrossing = true;
+          }
+        }
+        // 踏切の手前では、鳴っていなくても一度止まってから渡る（一時停止）
+        if (this.rail) {
+          const lim = crossingStopLimit(car, this.rail.approach(car.x, car.z, car.h), car.spec.len / 2, car.speed, dt, 3.5, 0.6);
+          if (lim < target) {
+            target = lim;
             atCrossing = true;
           }
         }

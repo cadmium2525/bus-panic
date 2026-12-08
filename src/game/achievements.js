@@ -6,7 +6,8 @@ export const ACHIEVEMENTS = [
   { id: 'first', icon: '🚌', name: '初運行', desc: '通常運行で終点の限界駅にたどり着く' },
   { id: 'allstops', icon: '🗺️', name: '全停留所制覇', desc: '15 か所すべてで乗降して終点へ' },
   { id: 'ontime', icon: '⏰', name: '定時運行の鬼', desc: '全停留所に定時で到着する' },
-  { id: 'clean', icon: '🕊️', name: '無事故無違反', desc: '罰金・ペナルティ 0 円で終点へ' },
+  { id: 'clean', icon: '🕊️', name: '無事故無違反', desc: '罰金・ペナルティ 0 円、踏切の一時停止も守って終点へ' },
+  { id: 'safety', icon: '🛑', name: '安全確認ヨシ！', desc: '踏切 2 か所以上で、すべて一時停止して終点へ' },
   { id: 'rankA', icon: '🥈', name: '敏腕ドライバー', desc: 'ランク A 以上を取る' },
   { id: 'rankS', icon: '👑', name: '伝説の運転手', desc: 'ランク S を取る' },
   { id: 'fare', icon: '💴', name: '運賃王', desc: '1 回の運行で運賃 ¥35,000 以上' },
@@ -77,7 +78,8 @@ export function achievementsForResult(r) {
   if (clear) out.push('first');
   if (clear && r.allStopsBonus > 0) out.push('allstops');
   if (clear && r.stops.every((s) => s.status === 'done' && s.onTime)) out.push('ontime');
-  if (clear && r.damage + r.other === 0) out.push('clean');
+  if (clear && r.damage + r.other === 0 && !r.crossSkips) out.push('clean');
+  if (clear && (r.crossOk || 0) >= 2 && !r.crossSkips) out.push('safety');
   if (r.rank === 'S' || r.rank === 'A') out.push('rankA');
   if (r.rank === 'S') out.push('rankS');
   if (r.fare >= 35000) out.push('fare');

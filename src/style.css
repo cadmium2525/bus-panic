@@ -535,6 +535,68 @@ body:not(.no-touch) .boost-gauge .bg-key {
 .pita-guide.over .pg-label {
   color: #ffb0a8;
 }
+/* 踏切の一時停止ガイド（赤い逆三角の「止まれ」） */
+.cross-guide {
+  position: absolute;
+  left: 50%;
+  top: calc(78px + var(--sat));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 6px;
+  border-radius: 10px;
+  background: rgba(20, 20, 30, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  white-space: nowrap;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.7);
+}
+#hud.has-mode .cross-guide {
+  margin-top: 22px;
+}
+#hud.has-mode.guide-on .cross-guide {
+  margin-top: 0;
+}
+.cg-sign {
+  flex: none;
+  width: 38px;
+  height: 33px;
+  background: #d71920;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 15px;
+  text-align: center;
+  letter-spacing: -0.5px;
+  text-shadow: none;
+}
+.cg-label {
+  font-weight: 900;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.cross-guide.watched {
+  border-color: rgba(120, 170, 255, 0.9);
+  animation: watch-pulse 0.9s ease-in-out infinite alternate;
+}
+@keyframes watch-pulse {
+  to {
+    box-shadow: 0 0 14px rgba(110, 160, 255, 0.85);
+  }
+}
+.cross-guide.ok {
+  border-color: rgba(125, 255, 168, 0.7);
+}
+.cross-guide.ok .cg-label {
+  color: #7dffa8;
+}
+.cross-guide.ok .cg-sign {
+  background: #2f9e57;
+}
+.cross-guide.warn .cg-label {
+  color: #ffd27a;
+}
 /* 行き過ぎ：バックで戻れることを大きく知らせる */
 .pita-guide.back {
   width: min(420px, 72vw);
@@ -1459,6 +1521,20 @@ kbd {
   }
   .pita-guide.back {
     width: min(320px, 46vw);
+  }
+  .cross-guide {
+    top: calc(56px + var(--sat));
+    padding: 2px 8px 2px 4px;
+    gap: 5px;
+  }
+  .cg-sign {
+    width: 28px;
+    height: 24px;
+    font-size: 7px;
+    line-height: 11px;
+  }
+  .cg-label {
+    font-size: 12px;
   }
   .pita-guide.back .pg-label {
     font-size: 13px;

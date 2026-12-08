@@ -46,6 +46,7 @@ export class Hud {
     this.el.rp = { panel: $('hud-rampage'), points: $('hud-rp-points'), chain: $('hud-rp-chain'), count: $('hud-rp-count'), meter: $('hud-rp-meter') };
     this.el.moneyLabel = document.querySelector('#hud .money div:first-child span');
     this.el.pg = { root: $('pita-guide'), label: $('pg-label'), bus: $('pg-bus') };
+    this.el.cg = { root: $('cross-guide'), label: $('cg-label') };
     this.el.bubbles = $('bubbles');
     this.el.hint = $('hint');
     this.el.hintText = $('hint-text');
@@ -184,23 +185,62 @@ export class Hud {
     }
   }
 
+  /** 上のガイド（ピタ止め・踏切）が出ている間は、モードの札を隠してトーストを下げる */
+  _guideOn() {
+    this.el.root.classList.toggle('guide-on', this._last.pgHidden === false || this._last.cgHidden === false);
+  }
+
+  /**
+   * 踏切の一時停止のガイド（止まれの標識）。info = { dist: 停止線までの残り(m), ok: 止まった, warn: 鳴っている, watched: 見張りがいる }。
+   * null で非表示
+   */
+  crossGuide(info) {
+    const g = this.el.cg;
+    if (!g.root) return;
+    if (!info) {
+      if (!this._last.cgHidden) {
+        g.root.classList.add('hidden');
+        this._last.cgHidden = true;
+        this._guideOn();
+      }
+      return;
+    }
+    if (this._last.cgHidden !== false) {
+      g.root.classList.remove('hidden');
+      this._last.cgCls = null;
+      this._last.cgHidden = false;
+      this._guideOn();
+    }
+    const text = info.ok
+      ? '一時停止ヨシ！ 渡ってOK'
+      : info.warn
+        ? '電車が来る！ 停止線の手前で待つ'
+        : `踏切 一時停止　あと ${Math.max(0, info.dist).toFixed(0)}m${info.watched ? '　👮 見張りあり' : ''}`;
+    this._set('cgLabel', g.label, text);
+    const cls = 'cross-guide' + (info.ok ? ' ok' : info.warn ? ' warn' : info.watched ? ' watched' : '');
+    if (this._last.cgCls !== cls) {
+      this._last.cgCls = cls;
+      g.root.className = cls;
+    }
+  }
+
   /** ピタ止めのガイド。ahead: 目標までの残り（負 = 手前、正 = 行き過ぎ）、null で非表示 */
   pitaGuide(ahead, farFromCurb = false, back = null) {
     const g = this.el.pg;
     if (ahead == null) {
       if (!this._last.pgHidden) {
         g.root.classList.add('hidden');
-        this.el.root.classList.remove('guide-on');
         this._last.pgHidden = true;
+        this._guideOn();
       }
       return;
     }
     if (this._last.pgHidden !== false) {
-      this.el.root.classList.add('guide-on');
       g.root.classList.remove('hidden');
       this._last.pgCls = null;
+      this._last.pgHidden = false;
+      this._guideOn();
     }
-    this._last.pgHidden = false;
     const near = Math.abs(ahead) <= 0.6;
     const over = ahead > 0.6;
     let text = near ? 'ここで止まる！' : over ? `${ahead.toFixed(1)}m 行き過ぎ${back ? `\n${back}でバック（離すと止まる）` : ''}` : `ピタ止めまで ${(-ahead).toFixed(1)}m`;

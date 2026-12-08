@@ -12,6 +12,32 @@ const TRAIN_LEN = CARS * CAR_LEN + (CARS - 1) * GAP;
 const WARN_AHEAD = SPEED * 6.5; // 電車が来る 6.5 秒前から鳴る
 const X_MIN = -420, X_MAX = 900;
 
+/** 踏切の停止線（白線）の位置。北から来る車は z0 の手前、南から来る車は z1 の先 */
+export const STOP_LINE = { north: RAIL.z0 - 3.2, south: RAIL.z1 + 3.2 };
+
+/**
+ * 踏切の一時停止：停止線の手前で一度止まって安全を確かめてから渡る（車・パトカー・ライバル・自動運転で共通）。
+ * agent に状態を持たせ、出してよい速さの上限を返す（Infinity なら制限なし）。
+ * a：Railway.approach() の結果、halfLen：車の長さの半分、sec：止まっている秒数
+ */
+export function crossingStopLimit(agent, a, halfLen, speed, dt, decel = 4, sec = 0.7) {
+  if (!a) {
+    agent._cs = null;
+    return Infinity;
+  }
+  const front = a.dist - halfLen;
+  let cs = agent._cs;
+  // 停止線を越えたところで現れた（出現・復帰した）ときは、止まらずにそのまま渡る
+  if (!cs || cs.key !== a.key) cs = agent._cs = { key: a.key, t: 0, done: front < -1 };
+  if (cs.done || front > 45) return Infinity;
+  if (speed < 0.35 && front < 5) {
+    cs.t += dt;
+    if (cs.t >= sec) cs.done = true;
+    return cs.done ? Infinity : 0;
+  }
+  return Math.sqrt(2 * decel * Math.max(0, front - 0.6));
+}
+
 function trainGeometry() {
   // 先頭が x=0、後ろへ -x 方向に車両が続く
   const m = new MeshBuilder();
@@ -59,6 +85,25 @@ function armGeometry(len) {
   for (let x = 0, k = 0; x < len; x += seg, k++) m.box(x, -0.06, -0.06, Math.min(len, x + seg), 0.06, 0.06, k % 2 ? '#111111' : '#ffd400');
   m.box(-0.5, -0.15, -0.15, 0, 0.15, 0.15, '#333');
   return m.build();
+}
+
+/** 路面の「止まれ」（縦長の白い文字） */
+function stopTextTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f2f2ee';
+  g.font = 'bold 82px "Hiragino Sans", "Noto Sans JP", "Yu Gothic", sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.save();
+  g.scale(1, 2.6);
+  g.fillText('止まれ', 128, 128 / 2.6);
+  g.restore();
+  const t = new THREE.CanvasTexture(c);
+  t.anisotropy = 4;
+  return t;
 }
 
 export class Railway {
@@ -131,6 +176,19 @@ export class Railway {
       return cr;
     });
     this._setGates(true);
+    // 大通りの踏切の手前に「止まれ」（停止線の 3〜6m 手前、それぞれの車線に）
+    const stopMat = new THREE.MeshLambertMaterial({ map: stopTextTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const stopGeo = new THREE.PlaneGeometry(3.4, 3.6);
+    for (const c of this.crossings) {
+      if (c.alley) continue;
+      for (const dir of [1, -1]) {
+        const m = new THREE.Mesh(stopGeo, stopMat);
+        m.rotation.set(-Math.PI / 2, 0, dir > 0 ? Math.PI : 0);
+        m.position.set(dir > 0 ? c.x1 - 4 : c.x0 + 4, 0.034, dir > 0 ? STOP_LINE.north - 4.6 : STOP_LINE.south + 4.6);
+        m.renderOrder = 1;
+        scene.add(m);
+      }
+    }
   }
 
   reset() {
@@ -245,6 +303,27 @@ export class Railway {
       d = Math.min(d, Math.hypot(cx - x, t.z - z));
     }
     return d;
+  }
+
+  /**
+   * 踏切に向かって走っているなら、その踏切と停止線までの距離（車の中心から。正 = まだ手前）。
+   * 停止線の 70m 手前から、線路の手前（踏切に入る直前）まで。向かっていなければ null
+   */
+  approach(x, z, h) {
+    const fz = Math.cos(h);
+    if (Math.abs(fz) < 0.6) return null;
+    const c = this.crossings.find((cc) => x > cc.x0 - 0.5 && x < cc.x1 + 0.5);
+    if (!c) return null;
+    const dir = fz > 0 ? 1 : -1;
+    const line = dir > 0 ? STOP_LINE.north : STOP_LINE.south;
+    const dist = (line - z) * dir;
+    if (dist < -6 || dist > 70) return null;
+    return { c, dir, key: c.x0 * 2 + (dir > 0 ? 0 : 1), dist, line };
+  }
+
+  /** 踏切に入った向きの鍵（approach().key と同じ作り方） */
+  keyFor(c, dir) {
+    return c.x0 * 2 + (dir > 0 ? 0 : 1);
   }
 
   /** 車が踏切の手前で止まるべきか（進行方向 h、位置 x,z） */
